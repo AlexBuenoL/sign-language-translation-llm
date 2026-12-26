@@ -24,7 +24,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
+from lsc_slt.utils.paths import BASE_DIR
+
 DEFAULT_RUNS = ["baseline_qwen_st2", "q07_1.5b_conv_rel_meddialog50k_pretrain", "q07_1.5b_conv_rel_meddialog50k_ft",
                 "q07_1.5b_conv_rel_meddialog50k_joint"] + \
                [f"q07_1.5b_conv_rel_md50k_up{k}" for k in (1, 2, 5, 10, 20)] + ["q07_1.5b_conv_rel_real_up22"] + \

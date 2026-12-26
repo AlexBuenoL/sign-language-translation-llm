@@ -1,9 +1,14 @@
-# Text2Gloss Model: Vocabulary Isolation
-## 1. Extract raw glosses
+"""
+Stage 1a: collect the unique raw glosses of every LSC-UPF .eaf file (both gloss tiers) -> raw_glosses.json.
 
-import xml.etree.ElementTree as ET
+Usage (cluster):  python -m lsc_slt.glosses.extract_raw
+"""
 import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from lsc_slt.utils.paths import BASE_DIR, LSC_UPF_DIR
+
 
 def extract_unique_glosses(raw_dir):
     raw_path = Path(raw_dir)
@@ -39,19 +44,23 @@ def extract_unique_glosses(raw_dir):
     return sorted_glosses
 
 
-RAW_DIR = "/home/usuaris.new/alex.bueno/i2r/lsc-upf"
-OUTPUT_FILE = "/home/usuaris.new/alex.bueno/stitching/raw_glosses.json"
-Path(OUTPUT_FILE).parent.mkdir(parents=True, exist_ok=True)
+def main():
+    output_file = f"{BASE_DIR}/raw_glosses.json"
+    Path(output_file).parent.mkdir(parents=True, exist_ok=True)
 
-# Extract and count
-gloss_list = extract_unique_glosses(RAW_DIR)
+    # Extract and count
+    gloss_list = extract_unique_glosses(LSC_UPF_DIR)
 
-print(f"\n\nExtraction complete!")
-print(f"Total unique raw glosses found: {len(gloss_list)}")
+    print("\n\nExtraction complete!")
+    print(f"Total unique raw glosses found: {len(gloss_list)}")
 
-# Save to JSON
-with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
-    json.dump(gloss_list, f, ensure_ascii=False, indent=4)
+    # Save to JSON
+    with open(output_file, "w", encoding="utf-8") as f:
+        json.dump(gloss_list, f, ensure_ascii=False, indent=4)
 
-print(f"Saved unique list to: {OUTPUT_FILE}")
+    print(f"Saved unique list to: {output_file}")
+
+
+if __name__ == "__main__":
+    main()
 

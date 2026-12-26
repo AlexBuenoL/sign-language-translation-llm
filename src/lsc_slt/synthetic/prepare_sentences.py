@@ -22,7 +22,8 @@ import random
 import re
 from collections import Counter
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
+from lsc_slt.utils.paths import BASE_DIR
+
 HF_DATASET = "OpenMed/MedDialog"
 FIELDS = (("patient_message", "patient"), ("doctor_response", "doctor"))
 

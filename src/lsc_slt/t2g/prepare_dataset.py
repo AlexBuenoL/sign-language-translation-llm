@@ -1,6 +1,9 @@
-import xml.etree.ElementTree as ET
 import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from lsc_slt.utils.paths import BASE_DIR, LSC_UPF_DIR
+
 
 def load_map(map_path):
     with open(map_path, 'r', encoding='utf-8') as f:
@@ -126,9 +129,10 @@ def prepare_dataset(eaf_dir, map_path, output_path):
     if missing_mappings:
         print(f"Note: {len(missing_mappings)} raw glosses were ignored because they lacked a clean mapping.")
 
+
+def main():
+    prepare_dataset(LSC_UPF_DIR, f"{BASE_DIR}/data/raw_to_clean_map.json", f"{BASE_DIR}/data/t2g_dataset.jsonl")
+
+
 if __name__ == "__main__":
-    EAF_DIR = "/home/usuaris.new/alex.bueno/i2r/lsc-upf"
-    MAP_FILE = "/home/usuaris.new/alex.bueno/stitching/data/raw_to_clean_map.json"
-    OUTPUT_FILE = "/home/usuaris.new/alex.bueno/stitching/data/t2g_dataset.jsonl"
-    
-    prepare_dataset(EAF_DIR, MAP_FILE, OUTPUT_FILE)
+    main()

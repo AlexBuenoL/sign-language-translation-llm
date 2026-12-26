@@ -10,6 +10,8 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from lsc_slt.utils.paths import BASE_DIR
+
 # Pre-compile regex patterns for performance
 RE_DACTYLOLOGY = re.compile(r'DC[.:\-_]?\s*(.*)')
 RE_QUOTES = re.compile(r'"([^"]+)"')
@@ -166,11 +168,16 @@ def build_stitching_maps(input_path, output_dir):
 
     return raw_to_clean, clean_to_raw_serializable
 
-if __name__ == "__main__":
-    input_file = "/home/usuaris.new/alex.bueno/stitching/data/raw_glosses.json"
-    output_dir = "/home/usuaris.new/alex.bueno/stitching/data"
-    
+
+def main():
+    input_file = f"{BASE_DIR}/data/raw_glosses.json"
+    output_dir = f"{BASE_DIR}/data"
+
     forward_map, reverse_map = build_stitching_maps(input_file, output_dir)
     
     print(f"Total raw glosses mapped: {len(forward_map)}")
     print(f"Total canonical lemmas established: {len(reverse_map)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -18,71 +18,23 @@ Local check:       python -m lsc_slt.poses.extract_poses --dry_run [--base_dir .
 """
 import argparse
 import json
+import multiprocessing as mp_ctx
 import os
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-import multiprocessing as mp_ctx
-from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import numpy as np
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
+from lsc_slt.poses.keypoints import FACE_IDS, KEYPOINT_LAYOUT, L_WRIST, N_FACE, N_HAND, N_KP, N_POSE, POSE_IDS, R_WRIST
+from lsc_slt.utils.paths import BASE_DIR
+from lsc_slt.utils.splits import EXPECTED_SPLIT_SIZES, load_t2g, split_indices
+
 VIDEO_EXTS = (".mp4", ".mov")
-EXPECTED_SPLIT_SIZES = {"train": 2232, "val": 279, "test": 279}
 
-# --------------------------------------------------------------------------- #
-# Keypoint layout
-# --------------------------------------------------------------------------- #
-# MediaPipe pose indices: nose, L/R ear, L/R shoulder, L/R elbow, L/R wrist, L/R hip
-POSE_IDS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24]
-POSE_NAMES = ["nose", "left_ear", "right_ear", "left_shoulder", "right_shoulder",
-              "left_elbow", "right_elbow", "left_wrist", "right_wrist", "left_hip", "right_hip"]
-L_WRIST, R_WRIST = POSE_NAMES.index("left_wrist"), POSE_NAMES.index("right_wrist")
-
-# Face-mesh (468) indices.
-FACE_GROUPS = {
-    "outer_lips": [61, 37, 267, 291, 314, 17, 84],
-    "inner_lips": [78, 13, 308, 14],
-    "eyebrows": [70, 105, 107, 300, 334, 336],       # right brow x3, left brow x3 (subject's side)
-    "eyes": [33, 159, 133, 263, 386, 362],           # right eye x3, left eye x3
-}
-FACE_IDS = [i for g in FACE_GROUPS.values() for i in g]
-
-N_POSE, N_HAND, N_FACE = len(POSE_IDS), 21, len(FACE_IDS)
-N_KP = N_POSE + 2 * N_HAND + N_FACE
-assert (N_POSE, N_FACE, N_KP) == (11, 23, 76), (N_POSE, N_FACE, N_KP)
-SLICES = {"pose": (0, N_POSE), "left_hand": (N_POSE, N_POSE + N_HAND),
-          "right_hand": (N_POSE + N_HAND, N_POSE + 2 * N_HAND), "face": (N_POSE + 2 * N_HAND, N_KP)}
-KEYPOINT_LAYOUT = {
-    "shape": ["T", N_KP, 3], "dtype": "float32",
-    "groups": {k: {"start": a, "end": b} for k, (a, b) in SLICES.items()},
-    "pose_landmarks": dict(zip(POSE_NAMES, POSE_IDS)),
-    "face_mesh_indices": FACE_GROUPS,
-    "hands": "21 MediaPipe hand landmarks each, translated so landmark 0 == body wrist of that side",
-    "axes": "x,z scaled by W/H (isotropic, units = image heights); y down; no canonical normalization yet",
-}
-
-# --------------------------------------------------------------------------- #
-# Split / path helpers (same conventions as t2g/prepare_dataset.py / poses/extract_clips.py)
-# --------------------------------------------------------------------------- #
-def load_t2g(jsonl_path):
-    metas = []
-    with open(jsonl_path, "r", encoding="utf-8") as f:
-        for line in f:
-            d = json.loads(line)
-            metas.append({**d["metadata"], "ca": d["translation"]["ca"], "lsc": d["translation"]["lsc"]})
-    return metas
-
-def split_indices(n):
-    """Identical to t2g/train_m2m.py: 80/10/10 via two train_test_split(random_state=42)."""
-    from sklearn.model_selection import train_test_split
-    idx = list(range(n))
-    train, rest = train_test_split(idx, test_size=0.2, random_state=42)
-    val, test = train_test_split(rest, test_size=0.5, random_state=42)
-    return train, val, test
 
 def resolve_video(eaf_path: Path):
     stems = []
@@ -176,7 +128,7 @@ def _init_worker():
                            "install e.g. `pip install 'mediapipe==0.10.14'`.")
     _HOL = mp.solutions.holistic.Holistic(static_image_mode=False, model_complexity=2,
                                           smooth_landmarks=True, refine_face_landmarks=False)
-    
+
 def _xyz(lms, ids=None):
     pts = lms.landmark
     sel = pts if ids is None else [pts[i] for i in ids]
@@ -476,6 +428,7 @@ def main():
     if failures:
         (data / "pose_extraction_failures.json").write_text(json.dumps(failures, indent=2), encoding="utf-8")
         print(f"{len(failures)} items failed (listed in data/pose_extraction_failures.json)")
+
 
 if __name__ == "__main__":
     main()

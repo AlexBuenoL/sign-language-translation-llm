@@ -23,7 +23,8 @@ import re
 import tempfile
 import time
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
+from lsc_slt.utils.paths import BASE_DIR
+
 MODEL = "BSC-LT/salamandraTA-7b-instruct"
 USER_TEMPLATE = "Translate the following text from English into Catalan.\nEnglish: {en} \nCatalan: "  # trailing spaces are required
 

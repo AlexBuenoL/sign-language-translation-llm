@@ -37,8 +37,8 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]        # repo root: src/lsc_slt/s2t/sweep.py -> 3 levels up
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
+from lsc_slt.utils.paths import BASE_DIR, REPO_ROOT as REPO
+
 SWEEP_DIR = "models/sweep"
 SBATCH_SCRIPT = "slurm/s2t/sweep.sh"
 DEFAULT_SEED = 42
@@ -236,11 +236,13 @@ def cmd_list(args):
 
 def cmd_check(args):
     """Every grid entry (+ the flags `run` adds) must parse with the real s2t.args.parse_args."""
-    from lsc_slt.s2t import train as mod
+    from lsc_slt.s2t.args import parse_args  # torch: only needed here
+    from lsc_slt.s2t.runtime import setup_logging
+    setup_logging()
     dirs = set()
     for i, e in enumerate(GRID):
         out = run_dir(args.base_dir, e, args.seed)
-        a = mod.parse_args(build_train_argv(e, args.base_dir, args.seed))
+        a = parse_args(build_train_argv(e, args.base_dir, args.seed))
         assert a.train_data == "real", f"{e['name']}: the baseline is trained on the real split only"
         assert a.eval_test and Path(a.output_dir) == out and a.seed == args.seed
         assert str(out) not in dirs

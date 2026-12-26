@@ -31,6 +31,9 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from lsc_slt.poses import keypoints as kp
+from lsc_slt.stitching.canonical import canonicalize  # single source of truth of the normalization
+
 N_KP, N_DIM = 76, 3
 FEAT_DIM = N_KP * N_DIM          # 228
 logger = logging.getLogger(__name__)
@@ -41,7 +44,7 @@ EXPECTED_SPLIT = {"real": "train", "stitched": "train", "val": "val", "test": "t
 
 FEATURE_MODES = ("canonical", "relative")
 
-# Keypoint layout of poses/extract_poses.py (checked against it on first use, see _load_stitch()):
+# Keypoint layout of poses/keypoints.py (checked against it below):
 #   [0:11] pose (nose=0, L/R wrist=7/8)  [11:32] left hand  [32:53] right hand  [53:76] face
 POSE_NOSE = 0
 HANDS = (slice(11, 32), slice(32, 53))
@@ -50,25 +53,9 @@ HAND_WRIST, HAND_MIDDLE_MCP = 0, 9            # MediaPipe hand landmarks
 FACE_EYE_OUTER = (17, 20)                     # positions in the face block of mesh 33 (right) / 263 (left) eye corner
 SCALE_EPS = 1e-3                              # below this a block is degenerate (hand / face never detected)
 STD_FLOOR = 1e-2                              # standardization floor: constant dims (hand lm0 = 0) stay unscaled
-
-_canonicalize = None
-
-
-def _load_stitch():
-    global _canonicalize
-    from lsc_slt.stitching import evaluate as mod
-    ex = mod._ex                              # poses/extract_poses.py, already loaded by the stitching module
-    assert ex.SLICES == {"pose": (0, 11), "left_hand": (11, 32), "right_hand": (32, 53), "face": (53, 76)}, ex.SLICES
-    assert ex.POSE_NAMES[POSE_NOSE] == "nose", ex.POSE_NAMES
-    assert [ex.FACE_IDS[i] for i in FACE_EYE_OUTER] == [33, 263], ex.FACE_IDS
-    _canonicalize = mod.canonicalize
-
-
-def canonicalize(arr):
-    """The stitching stage's canonicalize() (single source of truth), loaded lazily from stitching/evaluate.py."""
-    if _canonicalize is None:
-        _load_stitch()
-    return _canonicalize(arr)
+assert kp.SLICES == {"pose": (0, 11), "left_hand": (11, 32), "right_hand": (32, 53), "face": (53, 76)}, kp.SLICES
+assert kp.POSE_NAMES[POSE_NOSE] == "nose", kp.POSE_NAMES
+assert [kp.FACE_IDS[i] for i in FACE_EYE_OUTER] == [33, 263], kp.FACE_IDS
 
 
 def _median_dist(a, b):

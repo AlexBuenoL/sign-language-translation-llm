@@ -19,8 +19,9 @@ from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+from lsc_slt.utils.paths import BASE_DIR
+from lsc_slt.utils.splits import split_indices
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
 DATA_DIR = f"{BASE_DIR}/data/lsc_upf_data"
 VOCAB_DIR = f"{BASE_DIR}/data/lsc_upf_vocab"
 
@@ -135,10 +136,7 @@ def build_split_lookup(jsonl_path):
     with open(jsonl_path, "r", encoding="utf-8") as f:
         for line in f:
             metas.append(json.loads(line)["metadata"])
-    from sklearn.model_selection import train_test_split
-    idx = list(range(len(metas)))
-    train_idx, rest = train_test_split(idx, test_size=0.2, random_state=42)
-    val_idx, test_idx = train_test_split(rest, test_size=0.5, random_state=42)
+    train_idx, val_idx, test_idx = split_indices(len(metas))
     split_of = {}
     for name, ids in (("train", train_idx), ("val", val_idx), ("test", test_idx)):
         for i in ids:

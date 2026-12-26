@@ -3,7 +3,7 @@ Stitched 3D pose sequences for the 2,232 `train` sentences of data/t2g_dataset.j
 experiment of the Sign2Text baselines).
 
 For every train sentence i: ground-truth `lsc` glosses -> signer-anchored clip selection from the
-`split == "train"` clips only -> `interp_butterworth` stitching, all via stitching/evaluate.py (ClipBank,
+`split == "train"` clips only -> `interp_butterworth` stitching, all via the stitching package (ClipBank,
 select_clips, render; canonical coordinates in shoulder widths, NOT the raw extractor units of train_gt).
 
 Anti-leakage: while stitching sentence i, every clip taken from sentence i itself (same source_eaf and a
@@ -28,10 +28,16 @@ from pathlib import Path
 
 import numpy as np
 
-from lsc_slt.poses import extract_poses as ex            # split helpers
-from lsc_slt.stitching import evaluate as st             # ClipBank, select_clips, render, ...
+from lsc_slt.poses.keypoints import N_KP
+from lsc_slt.stitching.clip_bank import ClipBank
+from lsc_slt.stitching.config import StitchConfig
+from lsc_slt.stitching.metrics import rnd
+from lsc_slt.stitching.render import render
+from lsc_slt.stitching.selection import resolve_tokens, select_clips
+from lsc_slt.utils.io import load_json
+from lsc_slt.utils.paths import BASE_DIR
+from lsc_slt.utils.splits import load_t2g, split_indices
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
 MODE = "interp_butterworth"
 N_TRAIN = 2232
 
@@ -74,9 +80,9 @@ def stitch_train_sentence(meta, bank, fallback=True):
     """-> (plan, poses, labels, info) for one train sentence. Own-recording clips are only used for lemmas
     without any other clip (fallback=True), never otherwise."""
     tokens = meta["lsc"].split()
-    lemmas, _ = st.resolve_tokens(tokens, bank)
+    lemmas, _ = resolve_tokens(tokens, bank)
     view = BankView(bank, lemmas, lambda c: overlaps(c, meta), fallback)
-    plan = st.select_clips(tokens, view)
+    plan = select_clips(tokens, view)
     used_fallback = []
     for c in plan["clips"]:   # independent leak check on the selection itself
         src = source_clip(bank, c)
@@ -85,7 +91,7 @@ def stitch_train_sentence(meta, bank, fallback=True):
             assert fallback and all(overlaps(x, meta) for x in bank.by_lemma[c["lemma"]]), \
                 f"leak: {c['pose_path']} for {meta['file']} although other clips of {c['lemma']!r} exist"
             used_fallback.append(c["lemma"])
-    poses, labels = st.render(plan, MODE, bank.cfg)
+    poses, labels = render(plan, MODE, bank.cfg)
     info = {"n_excluded_clips": view.n_excluded, "n_fallback_clips": len(used_fallback),
             "fallback_lemmas": sorted(set(used_fallback))}
     return plan, poses, labels, info
@@ -101,7 +107,7 @@ def exclusion_selftest(bank, metas, idxs):
     at least one of them for some sentence (otherwise the check proves nothing and we say so)."""
     for i in idxs:
         m = metas[i]
-        plan = st.select_clips(m["lsc"].split(), bank)
+        plan = select_clips(m["lsc"].split(), bank)
         own = [c for c in plan["clips"] if overlaps(source_clip(bank, c), m)]
         if own:
             plan2, *_ = stitch_train_sentence(m, bank, fallback=False)
@@ -132,19 +138,19 @@ def main():
     base = Path(args.base_dir)
     data = base / "data"
     out_dir = data / "lsc_upf_poses_3d" / "train_stitched"
-    cfg = st.StitchConfig()
+    cfg = StitchConfig()
     t0 = time.time()
 
-    metas = ex.load_t2g(data / "t2g_dataset.jsonl")
-    train_idx, _, _ = ex.split_indices(len(metas))
+    metas = load_t2g(data / "t2g_dataset.jsonl")
+    train_idx, _, _ = split_indices(len(metas))
     train_idx = sorted(train_idx)
     if len(train_idx) != N_TRAIN:
         print(f"WARNING: expected {N_TRAIN} train sentences, got {len(train_idx)}")
     max_items = args.max_items or (5 if args.dry_run else None)
     idxs = train_idx[:max_items] if max_items else train_idx
 
-    manifest = st.load_json(data / "raw_gloss_to_poses.json")
-    bank = st.ClipBank(base, cfg, manifest, synthetic_missing=args.dry_run)
+    manifest = load_json(data / "raw_gloss_to_poses.json")
+    bank = ClipBank(base, cfg, manifest, synthetic_missing=args.dry_run)
     del manifest
     assert all(c["split"] == "train" for cs in bank.by_lemma.values() for c in cs), "bank holds non-train clips"
 
@@ -163,7 +169,7 @@ def main():
             failures.append({"sentence_idx": i, "file": m["file"], "start_ms": m["start_ms"],
                              "end_ms": m["end_ms"], "coverage": plan["coverage"], "n_clips": len(plan["clips"])})
             continue
-        assert poses.ndim == 3 and poses.shape[1:] == (st.N_KP, 3) and poses.dtype == np.float32, poses.shape
+        assert poses.ndim == 3 and poses.shape[1:] == (N_KP, 3) and poses.dtype == np.float32, poses.shape
         assert np.isfinite(poses).all(), f"NaN/inf in stitched sentence {i}"
         # skip only identical files: arrays from a run with other settings must not survive under a new manifest
         if not args.dry_run and (args.overwrite or not out.exists() or not np.array_equal(np.load(out), poses)):
@@ -178,7 +184,7 @@ def main():
         rows.append({"sentence_idx": i, "file": m["file"], "start_ms": m["start_ms"], "end_ms": m["end_ms"],
                      "ca": m["ca"], "lsc": m["lsc"], "split": "train", "source": "stitched_gt_glosses",
                      "mode": MODE, "canonical": True, "pose_path": out.relative_to(base).as_posix(),
-                     "num_frames": len(poses), "fps": cfg.fps, "coverage": st._rnd(plan["coverage"]),
+                     "num_frames": len(poses), "fps": cfg.fps, "coverage": rnd(plan["coverage"]),
                      "oov": plan["oov"], "lemmas": plan["lemmas"], "anchor_signer": plan["anchor_signer"],
                      **info})
         if (n + 1) % 200 == 0 or n + 1 == len(idxs):

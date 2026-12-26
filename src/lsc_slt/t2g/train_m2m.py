@@ -1,20 +1,27 @@
-import json
-import os
+"""
+Stage 2: fine-tune M2M100-418M for Text-to-Gloss (Catalan -> clean LSC glosses) -> models/m2m_t2g/.
+
+The new target-language token __lsc__ replaces the Catalan BOS of the labels; glosses are lowercased for training.
+
+Usage (cluster):  sbatch slurm/t2g/train_m2m.sh
+"""
+import logging
+import sys
+
 import evaluate
 import numpy as np
 import torch
-import logging
-import sys
-from datasets import Dataset
-from sklearn.model_selection import train_test_split
 from transformers import (
     DataCollatorForSeq2Seq,
+    EarlyStoppingCallback,
     M2M100ForConditionalGeneration,
     M2M100Tokenizer,
     Seq2SeqTrainer,
     Seq2SeqTrainingArguments,
-    EarlyStoppingCallback
 )
+
+from lsc_slt.t2g.data import load_dataset, split_dataset
+from lsc_slt.utils.paths import BASE_DIR
 
 logging.basicConfig(
     level=logging.INFO,
@@ -23,16 +30,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-torch.manual_seed(42)
-
-def load_dataset(dataset_path):
-    texts, glosses = [], []
-    with open(dataset_path, "r", encoding="utf-8") as f:
-        for line in f:
-            data = json.loads(line)
-            texts.append(data["translation"]["ca"])
-            glosses.append(data["translation"]["lsc"])
-    return texts, glosses
 
 def preprocess_function(examples, tokenizer):
     tokenizer.src_lang = "ca"
@@ -57,29 +54,20 @@ def preprocess_function(examples, tokenizer):
     model_inputs["labels"] = labels["input_ids"]
     return model_inputs
 
-if __name__ == "__main__":
+
+def main():
+    torch.manual_seed(42)
     logger.info("Script started. Loading dataset...")
     
     # 1. Load dataset and gloss vocabulary mapping
-    JSONL_PATH = "/home/usuaris.new/alex.bueno/stitching/data/t2g_dataset.jsonl"
-    OUTPUT_DIR = "/home/usuaris.new/alex.bueno/stitching/models/m2m_t2g"
+    JSONL_PATH = f"{BASE_DIR}/data/t2g_dataset.jsonl"
+    OUTPUT_DIR = f"{BASE_DIR}/models/m2m_t2g"
     
     texts, glosses = load_dataset(JSONL_PATH)
     logger.info(f"Loaded {len(texts)} sentence pairs. Splitting data...")
     
     # 2. Train / Val / Test Split (80 / 10 / 10)
-    train_texts, test_texts, train_glosses, test_glosses = train_test_split(
-        texts, glosses, test_size=0.2, random_state=42
-    )
-    val_texts, test_texts, val_glosses, test_glosses = train_test_split(
-        test_texts, test_glosses, test_size=0.5, random_state=42
-    )
-    
-    raw_datasets = {
-        "train": Dataset.from_dict({"ca": train_texts, "lsc": train_glosses}),
-        "validation": Dataset.from_dict({"ca": val_texts, "lsc": val_glosses}),
-        "test": Dataset.from_dict({"ca": test_texts, "lsc": test_glosses}),
-    }
+    raw_datasets = split_dataset(texts, glosses)
     
     logger.info("Initializing M2M model and tokenizer...")
     
@@ -192,3 +180,7 @@ if __name__ == "__main__":
     logger.info("Evaluating on test set...")
     test_results = trainer.predict(tokenized_datasets["test"])
     logger.info(f"Test metrics: {test_results.metrics}")
+
+
+if __name__ == "__main__":
+    main()

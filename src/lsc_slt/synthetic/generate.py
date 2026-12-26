@@ -7,7 +7,7 @@ Stage 5: MedDialog Catalan translations -> synthetic Sign2Text training pairs (s
     --T2G: fine-tuned M2M100 (models/m2m_t2g, src_lang ca, forced BOS __lsc__), batched beam search, bf16/fp16;
       cached + resumable in data/meddialog_t2g_cache.jsonl-->
     --gate: >= 0.85 of the predicted glosses have a split=="train" clip, >= 3 stitched lemmas-->
-    --signer-anchored, train-split-only clip selection (stitching/evaluate.py; deterministic per-row rng, anchor
+    --signer-anchored, train-split-only clip selection (stitching/selection.py; deterministic per-row rng, anchor
       sampled uniformly among the signers covering >= anchor_slack x the best signer's lemma count)-->
     --interp_butterworth stitching--> (T, 76, 3) float32 canonical (shoulder widths), kept if 15 <= T <= 512
 
@@ -22,7 +22,6 @@ import argparse
 import json
 import re
 import sys
-import tempfile
 import time
 import unicodedata
 from collections import Counter
@@ -30,19 +29,24 @@ from pathlib import Path
 
 import numpy as np
 
-from lsc_slt.stitching import evaluate as st             # ClipBank, select/render, T2G
-from lsc_slt.synthetic import translate as tr            # append_records (fsync)
+from lsc_slt.poses.keypoints import N_KP
+from lsc_slt.stitching.clip_bank import ClipBank
+from lsc_slt.stitching.config import StitchConfig
+from lsc_slt.stitching.metrics import rnd
+from lsc_slt.stitching.pipeline import stitch_glosses
+from lsc_slt.stitching.selection import choose_anchor, resolve_tokens
+from lsc_slt.synthetic.t2g_cache import T2GDecoder, check_cache_meta, ensure_cache_meta, read_cache
+from lsc_slt.synthetic.translate import append_records
+from lsc_slt.t2g.inference import resolve_t2g_checkpoint, to_gloss_tokens
+from lsc_slt.utils.io import load_json
+from lsc_slt.utils.paths import BASE_DIR
 
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
 MODE = "interp_butterworth"
 SOURCE = "meddialog_t2g_stitched"
 DEFAULT_INPUTS = ["data/meddialog_ca_shard_0_of_2.jsonl", "data/meddialog_ca_shard_1_of_2.jsonl"]
 DEFAULT_CACHE = "data/meddialog_t2g_cache.jsonl"
 POSE_SUBDIR = "data/lsc_upf_poses_3d/meddialog_stitched"
 FILES_PER_SHARD = 10000
-CACHE_KEYS = ("ckpt", "num_beams", "max_new_tokens")   # decoding settings a cache is only valid for
-HALF_CHECK_N = 32                                       # sentences decoded in fp32 vs. half once, as a sanity check
-
 
 # --------------------------------------------------------------------------- #
 # Input loading + text pre-filter
@@ -126,116 +130,13 @@ def text_filter(raw_rows, args):
         out = [out[i] for i in perm]
     return out, f
 
-
-# --------------------------------------------------------------------------- #
-# T2G cache (append-only JSONL, resumable by id)
-# --------------------------------------------------------------------------- #
-def read_cache(path):
-    """id -> record (the last line wins for a repeated id). A truncated/corrupt tail (job killed mid-write) is cut
-    off the file, as in synthetic/translate.py's read_done_ids."""
-    cache = {}
-    if not path.exists():
-        return cache
-    good = 0
-    with open(path, "rb") as f:
-        for raw in f:
-            try:
-                rec = json.loads(raw.decode("utf-8"))
-                assert raw.endswith(b"\n")
-                cache[rec["id"]] = rec
-            except (ValueError, AssertionError, KeyError, TypeError):
-                break
-            good += len(raw)
-    size = path.stat().st_size
-    if good != size:
-        print(f"Repairing {path}: truncating {size - good} trailing bytes")
-        with open(path, "r+b") as f:
-            f.truncate(good)
-    return cache
-
-
-def check_cache_meta(meta_path, want, cache_nonempty):
-    """Exit if the cache was decoded with another checkpoint / beam size / length limit."""
-    if meta_path.exists():
-        have = st.load_json(meta_path)
-        bad = {k: {"cache": have.get(k), "now": want[k]} for k in CACHE_KEYS if have.get(k) != want[k]}
-        if bad:
-            sys.exit(f"T2G cache {meta_path} was built with other decoding settings: {bad}. "
-                     f"Pass a new --t2g_cache path (or delete the cache) to decode again.")
-    elif cache_nonempty:
-        print(f"WARNING: cache without {meta_path.name}; assuming it was decoded with {want}")
-
-
-def ensure_cache_meta(meta_path, want, dtype):
-    if meta_path.exists():
-        have = st.load_json(meta_path).get("dtype")
-        if have != dtype:
-            print(f"WARNING: the cache was started with dtype {have}, this run decodes with {dtype}")
-        return
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_path.write_text(json.dumps({**want, "dtype": dtype, "created": time.strftime("%Y-%m-%d %H:%M:%S")},
-                                    ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def resolve_dtype(name, torch, device):
-    if not str(device).startswith("cuda"):
-        if name not in ("auto", "fp32"):
-            print(f"WARNING: --dtype {name} on {device}; using fp32")
-        return "fp32"
-    if name == "auto":       # compute capability >= 8 (Ampere+) for native bf16; V100/T4 -> fp16
-        return "bf16" if torch.cuda.get_device_capability()[0] >= 8 else "fp16"
-    return name
-
-
-class T2GDecoder:
-    """Batched M2M100 T2G (st.T2G: src_lang 'ca', forced BOS '__lsc__') in half precision, length-sorted
-    batches. rows -> raw decoded (lowercase) gloss strings, in input order."""
-
-    def __init__(self, ckpt, args):
-        import torch
-        self.torch = torch
-        self.t2g = st.T2G(ckpt, num_beams=args.num_beams, batch_size=args.batch_size,
-                          max_new_tokens=args.max_new_tokens)
-        self.dtype_name = resolve_dtype(args.dtype, torch, self.t2g.device)
-        self._check_pending = self.dtype_name != "fp32"
-        self.n, self.seconds = 0, 0.0
-        print(f"T2G dtype {self.dtype_name}, batch_size {args.batch_size}, num_beams {args.num_beams}, "
-              f"max_new_tokens {args.max_new_tokens}")
-
-    def _half_check(self, texts):
-        """Decode a few sentences in fp32, cast the model to half precision, decode again, report agreement."""
-        ref = self.t2g.translate(texts)
-        dtype = {"fp16": self.torch.float16, "bf16": self.torch.bfloat16}[self.dtype_name]
-        self.t2g.model.to(dtype)
-        half = self.t2g.translate(texts)
-        agree = float(np.mean([a == b for a, b in zip(ref, half)]))
-        print(f"T2G {self.dtype_name} vs fp32 on {len(texts)} sentences: {agree:.0%} identical outputs")
-        if agree < 0.8:
-            print("WARNING: low half-precision agreement; consider --dtype fp32")
-        self._check_pending = False
-
-    def __call__(self, rows):
-        texts = [r["ca"] for r in rows]
-        if self._check_pending:
-            self._half_check(texts[:HALF_CHECK_N])
-        order = sorted(range(len(texts)), key=lambda i: -len(texts[i]))   # longest first: OOM shows up early
-        t0 = time.time()
-        dec = self.t2g.translate([texts[i] for i in order])
-        self.seconds += time.time() - t0
-        self.n += len(texts)
-        out = [None] * len(texts)
-        for j, i in enumerate(order):
-            out[i] = dec[j]
-        return out
-
-
 # --------------------------------------------------------------------------- #
 # Clip bank, anchor sampling, stitching
 # --------------------------------------------------------------------------- #
 def build_bank(base, cfg, synthetic_missing):
     """-> (train-only ClipBank, set of the pose_path of every split=="train" clip) for the leak check."""
-    manifest = st.load_json(Path(base) / "data" / "raw_gloss_to_poses.json")
-    bank = st.ClipBank(base, cfg, manifest, synthetic_missing=synthetic_missing)
+    manifest = load_json(Path(base) / "data" / "raw_gloss_to_poses.json")
+    bank = ClipBank(base, cfg, manifest, synthetic_missing=synthetic_missing)
     train_paths = {c["pose_path"] for clips in manifest.values() for c in clips if c["split"] == "train"}
     assert all(c["split"] == "train" for cs in bank.by_lemma.values() for c in cs), "bank holds non-train clips"
     return bank, train_paths
@@ -246,7 +147,7 @@ def sample_anchor(lemmas, bank, rng, slack):
     best-covering signer (spreads synthetic sentences over bodies / handedness). slack >= 1: the existing rule
     (best signer; rng only breaks ties)."""
     if slack >= 1.0:
-        return st.choose_anchor(lemmas, bank, rng)
+        return choose_anchor(lemmas, bank, rng)
     cov = Counter()
     for lemma in set(lemmas):
         cov.update(bank.any_signers[lemma])
@@ -321,11 +222,11 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
                 ensure_cache_meta(meta_path, want_meta, decoder.dtype_name)
             recs = []
             for r, dec in zip(todo, decoder(todo)):
-                toks = st.to_gloss_tokens(dec)
-                lem, oov = st.resolve_tokens(toks, bank)
+                toks = to_gloss_tokens(dec)
+                lem, oov = resolve_tokens(toks, bank)
                 recs.append({"id": r["id"], "ca": r["ca"], "t2g": dec, "n_glosses": len(toks), "n_lemmas": len(lem),
-                             "coverage": st._rnd((len(toks) - len(oov)) / len(toks)) if toks else 0.0})
-            tr.append_records(str(cache_path), recs)          # append + fsync: a crash loses at most this chunk
+                             "coverage": rnd((len(toks) - len(oov)) / len(toks)) if toks else 0.0})
+            append_records(str(cache_path), recs)          # append + fsync: a crash loses at most this chunk
             cache.update((x["id"], x) for x in recs)
             n_decoded += len(recs)
 
@@ -335,11 +236,11 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
                 break
             n_proc += 1
             rid = r["id"]
-            tokens = st.to_gloss_tokens(cache[rid]["t2g"])
+            tokens = to_gloss_tokens(cache[rid]["t2g"])
             if not tokens:
                 drops["empty_t2g"] += 1
                 continue
-            lemmas, oov = st.resolve_tokens(tokens, bank)
+            lemmas, oov = resolve_tokens(tokens, bank)
             n_tok += len(tokens)
             n_oov += len(oov)
             oov_tok.update(oov)
@@ -353,7 +254,7 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
                 continue
             rng = np.random.default_rng([args.seed, id_num(rid)])    # per row: independent of processing order
             anchor = sample_anchor(lemmas, bank, rng, args.anchor_slack)
-            out = st.stitch_glosses(tokens, bank, mode=MODE, cfg=cfg, rng=rng, anchor=anchor)
+            out = stitch_glosses(tokens, bank, mode=MODE, cfg=cfg, rng=rng, anchor=anchor)
             if out["coverage"] < args.min_coverage or len(out["lemmas"]) < args.min_glosses:
                 drops["degenerate"] += 1                             # degenerate clips became OOV
                 continue
@@ -362,7 +263,7 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
             if not args.min_frames <= T <= args.max_frames:
                 drops["frames"] += 1
                 continue
-            assert poses.ndim == 3 and poses.shape[1:] == (st.N_KP, 3) and poses.dtype == np.float32, poses.shape
+            assert poses.ndim == 3 and poses.shape[1:] == (N_KP, 3) and poses.dtype == np.float32, poses.shape
             assert np.isfinite(poses).all(), f"NaN/inf in stitched {rid}"
             for c in out["clips"]:                                   # independent leak check
                 assert c["pose_path"] in train_paths, f"leak: {rid} uses non-train clip {c['pose_path']}"
@@ -378,7 +279,7 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
                 "id": rid, "sentence_idx": -id_num(rid), "row_idx": r.get("row_idx"), "speaker": r.get("speaker"),
                 "en": r.get("en"), "ca": r["ca"], "lsc": " ".join(tokens), "split": "train", "source": SOURCE,
                 "mode": MODE, "canonical": True, "pose_path": rel, "num_frames": T, "fps": cfg.fps,
-                "coverage": st._rnd(out["coverage"]), "oov": out["oov"], "lemmas": out["lemmas"],
+                "coverage": rnd(out["coverage"]), "oov": out["oov"], "lemmas": out["lemmas"],
                 "anchor_signer": out["anchor_signer"]})
         rate = f", T2G {decoder.n / decoder.seconds:.1f} sent/s" if decoder and decoder.seconds else ""
         print(f"  rows {min(c0 + len(chunk), len(rows)):,}/{len(rows):,}: processed {n_proc:,}, kept {len(out_rows):,}"
@@ -401,14 +302,14 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
         "gates": gates, "stop_reason": stop,
         "t2g": {"decoded_this_run": n_decoded, "cache_hits": n_hits,
                 "sent_per_s": round(decoder.n / decoder.seconds, 1) if decoder and decoder.seconds else None},
-        "kept": {"n": len(out_rows), "coverage_mean": st._rnd(np.mean(covs)) if covs else None,
+        "kept": {"n": len(out_rows), "coverage_mean": rnd(np.mean(covs)) if covs else None,
                  "frames_mean": round(float(np.mean(frames)), 1) if frames else None,
                  "frames_p50": _pct(frames, 50), "frames_p95": _pct(frames, 95),
                  "frames_min": min(frames, default=None), "frames_max": max(frames, default=None),
                  "npy_written": n_written},
         "selection": {"anchor_signers": dict(anchors.most_common()), "pool_levels": dict(levels),
-                      "frac_clips_from_anchor": st._rnd(n_from_anchor / max(n_clips, 1)), "n_clips": n_clips},
-        "oov_processed_rows": {"token_coverage": st._rnd((n_tok - n_oov) / max(n_tok, 1)), "n_tokens": n_tok,
+                      "frac_clips_from_anchor": rnd(n_from_anchor / max(n_clips, 1)), "n_clips": n_clips},
+        "oov_processed_rows": {"token_coverage": rnd((n_tok - n_oov) / max(n_tok, 1)), "n_tokens": n_tok,
                                "oov_by_reason": dict(oov_why),
                                "top_oov": [[t, why, k] for (t, why), k in oov_tok.most_common(30)]},
         "manifest": str(manifest_path), "runtime_s": round(time.time() - t0, 1)}
@@ -439,141 +340,6 @@ def print_funnel(fn, manifest_path, funnel_path):
     print(f"Wrote {manifest_path} and {funnel_path} ({fn['runtime_s']:.0f}s)")
 
 
-# --------------------------------------------------------------------------- #
-# Dry run
-# --------------------------------------------------------------------------- #
-DRY_ROWS = [   # 6 valid sentences + 4 edge cases; ids span pose shards 000 and 001
-    ("meddialog_0000003", "doctor", "I recommend taking paracetamol every eight hours.",
-     "Et recomano que prenguis paracetamol cada vuit hores."),
-    ("meddialog_0000005", "patient", "What should I do?", ""),                                        # empty
-    ("meddialog_0000007", "patient", "Okay thank you doctor.", "okay thank you doctor."),             # ca == en
-    ("meddialog_0000010", "patient", "I have had a headache and fever for three days.",
-     "Tinc mal de cap i febre des de fa tres dies."),
-    ("meddialog_0000011", "patient", "Thank you doctor.", "Gràcies doctor."),                         # 2 words
-    ("meddialog_0000042", "doctor", "A blood test is needed to rule out an infection.",
-     "Cal fer una analítica de sang per descartar una infecció."),                                   # -> OOV
-    ("meddialog_0010007", "patient", "My daughter has a cough and a sore throat.",
-     "La meva filla té tos i mal de coll."),                                                          # -> 2 lemmas
-    ("meddialog_0010011", "doctor", "If the pain continues, go to the emergency room right away.",
-     "Si el dolor continua, ves a urgències de seguida."),
-    ("meddialog_0010020", "patient", "I have a headache and fever, for three days",
-     "tinc MAL de cap i febre, des de fa tres dies"),                                                 # duplicate
-    ("meddialog_0012345", "patient", "Can I take ibuprofen if I am pregnant?",
-     "Puc prendre ibuprofè si estic embarassada?"),
-]
-DRY_KIND = {"meddialog_0000042": "oov", "meddialog_0010007": "few"}
-
-
-class DummyT2G:
-    """--dry_run stand-in for T2GDecoder: per id, 3-6 distinct in-vocabulary lemmas (whose train clips all have
-    >= 8 frames, so the frame gate passes) as a lowercase string; 'oov' rows get 2 unknown tokens appended
-    (coverage <= 0.75), 'few' rows only 2 lemmas."""
-    dtype_name = "dry_run"
-
-    def __init__(self, bank, seed):
-        self.vocab = sorted(l for l, cs in bank.by_lemma.items()
-                            if l in bank.clean_to_raw and min(c["num_frames"] for c in cs) >= 8)
-        assert len(self.vocab) >= 10, "too few lemmas for the dry run"
-        self.seed, self.n, self.seconds = seed, 0, 0.0
-
-    def __call__(self, rows):
-        out = []
-        for r in rows:
-            rng = np.random.default_rng([self.seed, 7, id_num(r["id"])])
-            kind = DRY_KIND.get(r["id"])
-            n = 2 if kind == "few" else int(rng.integers(3, 7))
-            toks = [self.vocab[i] for i in rng.choice(len(self.vocab), n, replace=False)]
-            if kind == "oov":
-                toks += ["DRYRUN-OOV-A", "DRYRUN-OOV-B"]
-            out.append(" ".join(toks).lower())
-        self.n += len(rows)
-        return out
-
-
-def selftest_anchor(bank):
-    lemmas = sorted(bank.by_lemma)[:6]
-    for s in range(5):
-        a, b = np.random.default_rng(s), np.random.default_rng(s)
-        assert sample_anchor(lemmas, bank, a, 1.0) == st.choose_anchor(lemmas, bank, b), "slack 1 != existing rule"
-    cov = Counter()
-    for lemma in set(lemmas):
-        cov.update(bank.any_signers[lemma])
-    picks = {sample_anchor(lemmas, bank, np.random.default_rng(s), 0.0) for s in range(200)}
-    assert picks == set(cov), (picks, set(cov))          # slack 0: every signer with a clip is reachable
-    print(f"Anchor self-test OK (slack 1 == choose_anchor; slack 0 reaches all {len(cov)} signers)")
-
-
-def dry_run(args):
-    base = Path(args.base_dir)
-    cfg = st.StitchConfig()
-    print("DRY RUN: built-in rows, dummy T2G, real interp_butterworth stitching with synthetic skeletons for "
-          "missing clip arrays; everything is written to a temporary directory.")
-    bank, train_paths = build_bank(base, cfg, synthetic_missing=True)
-    selftest_anchor(bank)
-    want = {"ckpt": "dry_run", "num_beams": args.num_beams, "max_new_tokens": args.max_new_tokens}
-    with tempfile.TemporaryDirectory() as d:
-        tmp = Path(d)
-        shards = [tmp / "data" / f"meddialog_ca_shard_{i}_of_2.jsonl" for i in range(2)]
-        for i, p in enumerate(shards):
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text("".join(json.dumps({"id": rid, "row_idx": id_num(rid) // 8, "speaker": spk, "en": en,
-                                             "ca": ca}, ensure_ascii=False) + "\n"
-                                 for k, (rid, spk, en, ca) in enumerate(DRY_ROWS) if k % 2 == i), encoding="utf-8")
-        rows, ftext = text_filter(load_inputs(shards), args)
-        assert (ftext["input"], ftext["drop_empty"], ftext["drop_untranslated"], ftext["drop_length"],
-                ftext["drop_duplicate_ca"], ftext["text_filtered"]) == (10, 1, 1, 1, 1, 6), dict(ftext)
-        assert "meddialog_0000010" in {r["id"] for r in rows}, "dedup must keep the first id"
-        rows2, _ = text_filter(load_inputs(shards[::-1]), args)
-        assert [r["id"] for r in rows2] == [r["id"] for r in rows], "order must not depend on the shard order"
-        print(f"Text filter OK: {dict(ftext)}")
-
-        cache = tmp / "data" / "meddialog_t2g_cache.jsonl"
-        man1, man2, man3 = (tmp / "data" / n for n in ("m1.json", "m2.json", "m3.json"))
-        dummy = DummyT2G(bank, args.seed)
-        fn = generate(args, rows, ftext, bank, train_paths, tmp, cache, lambda: dummy, want, man1)
-        g = fn["gates"]
-        assert g["t2g_processed"] == 6 and fn["t2g"]["decoded_this_run"] == 6, g
-        assert g[f"drop_coverage_lt_{args.min_coverage}"] == 1 and g[f"drop_lemmas_lt_{args.min_glosses}"] == 1, g
-        assert g["kept"] == 4, g
-        out = json.loads(man1.read_text(encoding="utf-8"))
-        shard_dirs = set()
-        for r in out:
-            arr = np.load(tmp / r["pose_path"])
-            assert arr.shape == (r["num_frames"], st.N_KP, 3) and arr.dtype == np.float32 and np.isfinite(arr).all()
-            assert args.min_frames <= r["num_frames"] <= args.max_frames
-            assert r["split"] == "train" and r["sentence_idx"] == -id_num(r["id"]) and r["coverage"] >= args.min_coverage
-            assert r["pose_path"] == shard_rel_path(r["id"])
-            shard_dirs.add(Path(r["pose_path"]).parent.name)
-        assert shard_dirs == {"shard_000", "shard_001"}, shard_dirs
-        print(f"Run 1 OK: {len(out)} rows, shards {sorted(shard_dirs)}")
-
-        with open(cache, "ab") as f:                       # simulate a job killed mid-write
-            f.write(b'{"id": "meddialog_99')
-        dummy.n = 0
-        fn = generate(args, rows, ftext, bank, train_paths, tmp, cache, lambda: dummy, want, man2)
-        assert fn["t2g"]["decoded_this_run"] == 0 and fn["t2g"]["cache_hits"] == 6 and dummy.n == 0, fn["t2g"]
-        assert json.loads(man2.read_text(encoding="utf-8")) == out, "resume run is not identical"
-        assert fn["kept"]["npy_written"] == 0, "identical arrays must not be rewritten"
-        print("Run 2 OK: truncated cache repaired, 6/6 cache hits, identical manifest, 0 .npy rewritten")
-
-        args3 = argparse.Namespace(**{**vars(args), "max_kept": 2})
-        fn = generate(args3, rows, ftext, bank, train_paths, tmp, cache, lambda: dummy, want, man3)
-        assert fn["gates"]["kept"] == 2 and fn["stop_reason"].startswith("max_kept"), fn["gates"]
-        out3 = json.loads(man3.read_text(encoding="utf-8"))
-        assert out3 == out[:2], "a --max_kept run must be a prefix of the unlimited run"
-        print("Run 3 OK: --max_kept 2 stops after 2 kept rows (prefix of run 1)")
-
-        bad = argparse.Namespace(**{**vars(args), "num_beams": args.num_beams + 1})
-        try:
-            generate(bad, rows, ftext, bank, train_paths, tmp, cache, lambda: dummy,
-                     {**want, "num_beams": bad.num_beams}, man3)
-            raise AssertionError("a cache built with other decoding settings must be rejected")
-        except SystemExit as e:
-            print(f"Cache-settings guard OK ({str(e)[:70]}...)")
-    print(f"\nDry run OK ({bank.n_synthetic} synthetic clip arrays); nothing written under {base / 'data'}.")
-
-
-# --------------------------------------------------------------------------- #
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
@@ -609,12 +375,13 @@ def main():
     assert 0 < args.min_coverage <= 1 and args.min_glosses >= 1 and 1 <= args.min_frames <= args.max_frames
     assert 0 <= args.anchor_slack and args.chunk_size >= 1
     if args.dry_run:
+        from lsc_slt.synthetic.dry_run import dry_run  # imports this module
         return dry_run(args)
 
     base = Path(args.base_dir)
     rel = lambda p: Path(p) if Path(p).is_absolute() else base / p   # noqa: E731
     t0 = time.time()
-    ckpt = Path(args.t2g_ckpt) if args.t2g_ckpt else st.resolve_t2g_checkpoint(base)[0]
+    ckpt = Path(args.t2g_ckpt) if args.t2g_ckpt else resolve_t2g_checkpoint(base)[0]
     want = {"ckpt": str(Path(ckpt).resolve()), "num_beams": args.num_beams, "max_new_tokens": args.max_new_tokens}
     cache_path = rel(args.t2g_cache)
     manifest_path = rel(args.manifest or f"data/{default_manifest_name(args.max_kept)}")
@@ -622,7 +389,7 @@ def main():
 
     rows, ftext = text_filter(load_inputs([rel(p) for p in args.inputs]), args)
     print(f"Text filter: {dict(ftext)} ({time.time() - t0:.0f}s)")
-    bank, train_paths = build_bank(base, st.StitchConfig(), synthetic_missing=False)
+    bank, train_paths = build_bank(base, StitchConfig(), synthetic_missing=False)
     generate(args, rows, ftext, bank, train_paths, base, cache_path, lambda: T2GDecoder(ckpt, args), want,
              manifest_path)
 

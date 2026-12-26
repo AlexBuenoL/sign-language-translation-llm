@@ -29,10 +29,8 @@ from pathlib import Path
 
 import numpy as np
 
-from lsc_slt.poses import extract_poses as _ex              # keypoint layout of the extractor
-
-BASE_DIR = "/home/usuaris.new/alex.bueno/stitching"
-N_KP, SLICES = _ex.N_KP, _ex.SLICES
+from lsc_slt.poses.keypoints import L_WRIST, N_KP, R_WRIST, SLICES
+from lsc_slt.utils.paths import BASE_DIR
 
 # --------------------------------------------------------------------------- #
 # Skeleton definition (indices into the 76-keypoint axis)
@@ -72,8 +70,8 @@ def check_array(arr, expected_T=None):
     if expected_T is not None:
         assert arr.shape[0] == expected_T, f"T={arr.shape[0]} but manifest says {expected_T}"
     po, lh, rh = SLICES["pose"][0], SLICES["left_hand"][0], SLICES["right_hand"][0]
-    anchor_l = np.abs(arr[:, lh] - arr[:, po + _ex.L_WRIST]).max()
-    anchor_r = np.abs(arr[:, rh] - arr[:, po + _ex.R_WRIST]).max()
+    anchor_l = np.abs(arr[:, lh] - arr[:, po + L_WRIST]).max()
+    anchor_r = np.abs(arr[:, rh] - arr[:, po + R_WRIST]).max()
     assert anchor_l < 1e-4 and anchor_r < 1e-4, f"hands not anchored to wrists ({anchor_l}, {anchor_r})"
     return {"T": int(arr.shape[0]), "x_range": [float(arr[..., 0].min()), float(arr[..., 0].max())],
             "y_range": [float(arr[..., 1].min()), float(arr[..., 1].max())],
@@ -111,7 +109,7 @@ def render_frame(cv2, frame, pts3, bounds, H, lines):
     base = cv2.resize(frame, (int(round(frame.shape[1] * scale)), H))
     over = base.copy()
     draw_skeleton(cv2, over, pts3[:, :2] * H)       # px = x*H, py = y*H (x was scaled by W/H)
-    for name, k in (("L", SLICES["pose"][0] + _ex.L_WRIST), ("R", SLICES["pose"][0] + _ex.R_WRIST)):
+    for name, k in (("L", SLICES["pose"][0] + L_WRIST), ("R", SLICES["pose"][0] + R_WRIST)):
         cv2.putText(over, name, (int(pts3[k, 0] * H) + 6, int(pts3[k, 1] * H) - 6),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
