@@ -141,3 +141,8 @@ pytest -q
 The suite takes one to two minutes on CPU. It runs the dry runs with tiny random models and synthetic skeletons,
 and checks the data split, the gloss maps, the command-line options and the SLURM wrappers. The first run downloads
 the Qwen and ByT5 tokenizers. Tests that need the JSON manifests in `data/` are skipped if those are missing.
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). The licence does not cover the LSC-UPF corpus, the MedDialog
+dataset or the pretrained models (Qwen, ByT5, M2M100, SalamandraTA), which have their own terms.

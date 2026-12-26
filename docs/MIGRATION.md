@@ -38,7 +38,7 @@ If there is a `docs/` folder on the cluster, also remove its four old files (see
 | `slurm/` | everything |
 | `pyproject.toml`, `README.md` | `pip install -e .` and `pytest` |
 | `tests/` | `pytest` |
-| `docs/`, `envs/` | reference only |
+| `docs/`, `envs/`, `LICENSE` | reference only |
 
 Do **not** copy `data/`, `models/`, `logs/` or `reports/`: the local folders hold only samples and extracts, and
 would overwrite cluster files with the same name.
