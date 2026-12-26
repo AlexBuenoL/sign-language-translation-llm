@@ -11,12 +11,13 @@ def load_map(map_path: str | Path) -> dict[str, str]:
         return json.load(f)
 
 def extract_time_slots(root: ET.Element) -> dict[str, int]:
-    """Maps ELAN time slot IDs to their integer millisecond values."""
+    """Maps ELAN time slot IDs to integer milliseconds. Slots without a time are left out, so annotations that use
+    them are skipped (as in poses/extract_clips.py)."""
     time_slots = {}
     for ts in root.iter('TIME_SLOT'):
-        ts_id = ts.attrib.get('TIME_SLOT_ID')
-        ts_val = int(ts.attrib.get('TIME_VALUE', 0))
-        time_slots[ts_id] = ts_val
+        ts_val = ts.attrib.get('TIME_VALUE')
+        if ts_val is not None:
+            time_slots[ts.attrib.get('TIME_SLOT_ID')] = int(ts_val)
     return time_slots
 
 def extract_annotations(root: ET.Element, target_tier: str, time_slots: dict[str, int]) -> list[dict]:

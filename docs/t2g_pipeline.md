@@ -16,7 +16,7 @@
   ```
 
 ## Script Breakdown & Invariants
-1. `glosses/extract_raw.py`: Walks `.eaf` files and extracts unique raw gloss strings from tiers `Glossa mà activa` and `Glossa mà passiva`.
+1. `glosses/extract_raw.py`: Walks `.eaf` files and extracts unique raw gloss strings from tiers `Glossa mà activa` and `Glossa mà passiva` -> `data/raw_glosses.json`.
 2. `glosses/normalize.py`: Normalizes raw glosses via `standardize_gloss()` and outputs `data/raw_to_clean_map.json` and `data/clean_to_raw_map.json` (1 clean lemma -> list of raw corpus variants).
   - **Strict normalization order**: `DC` dactylology prefix -> quoted text -> `@`/`METÀFORA`/`NP`/`SN` prefixes -> directional-verb person digits (skipped for `IX*` pointing glosses) -> `G-` gesture marker -> spelled-out letters (`A-N-N-A` -> `ANNA`) → fixed-point loop stripping transitions, handshape codes, and body-location suffixes -> `CORRECTIONS` typo table -> trailing `<digit>[letter]` cleanup.
 3. `t2g/prepare_dataset.py`: Aligns glosses whose temporal midpoint falls inside a `Traducció` sentence span, merges active/passive hand glosses chronologically, maps to clean lemmas (dropping unmapped tokens), and deduplicates consecutive identical glosses (two-handed symmetric signs).

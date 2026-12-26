@@ -78,7 +78,7 @@ Run from the repository root. The modules in `glosses` and `t2g` take no options
 
 | Stage | Command | Main output |
 |---|---|---|
-| 1. Glosses | `python -m lsc_slt.glosses.extract_raw`<br>`mv raw_glosses.json data/`<br>`python -m lsc_slt.glosses.normalize` | `data/raw_to_clean_map.json`, `data/clean_to_raw_map.json` |
+| 1. Glosses | `python -m lsc_slt.glosses.extract_raw`<br>`python -m lsc_slt.glosses.normalize` | `data/raw_to_clean_map.json`, `data/clean_to_raw_map.json` |
 | 2. Text-to-gloss | `python -m lsc_slt.t2g.prepare_dataset` (see the warning below)<br>`sbatch slurm/t2g/train_m2m.sh` | `data/t2g_dataset.jsonl`, `models/m2m_t2g/` |
 | 3. Clips and 3D poses | `python -m lsc_slt.poses.extract_clips`<br>`sbatch slurm/poses/extract_poses.sh` | `data/raw_gloss_to_poses.json`, `data/{train,val,test}_gt_poses.json` |
 | 4. Stitching | `sbatch slurm/stitching/evaluate.sh` | `logs/stitching_eval_report.json` |

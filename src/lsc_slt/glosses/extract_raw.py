@@ -1,9 +1,10 @@
 """
-Stage 1a: collect the unique raw glosses of every LSC-UPF .eaf file (both gloss tiers) -> raw_glosses.json.
+Stage 1a: collect the unique raw glosses of every LSC-UPF .eaf file (both gloss tiers) -> data/raw_glosses.json.
 
 Usage (cluster):  python -m lsc_slt.glosses.extract_raw
 """
 import json
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -46,11 +47,13 @@ def extract_unique_glosses(raw_dir: str | Path) -> list[str]:
 
 
 def main() -> None:
-    output_file = f"{BASE_DIR}/raw_glosses.json"
+    output_file = f"{BASE_DIR}/data/raw_glosses.json"      # read by glosses/normalize.py
     Path(output_file).parent.mkdir(parents=True, exist_ok=True)
 
     # Extract and count
     gloss_list = extract_unique_glosses(LSC_UPF_DIR)
+    if not gloss_list:
+        sys.exit(f"\nNo glosses found below {LSC_UPF_DIR}; {output_file} was not changed.")
 
     print("\n\nExtraction complete!")
     print(f"Total unique raw glosses found: {len(gloss_list)}")

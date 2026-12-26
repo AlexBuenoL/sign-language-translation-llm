@@ -5,9 +5,6 @@
 /logs/
 /reports/
 
-# Written to the repo root by the raw gloss extraction
-/raw_glosses.json
-
 # Python caches and builds
 __pycache__/
 *.py[cod]

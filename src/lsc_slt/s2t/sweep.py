@@ -164,13 +164,13 @@ def select_entries(only: str | None) -> list[tuple[int, dict]]:
         return list(enumerate(GRID))
     wanted = [w.strip() for w in only.split(",") if w.strip()]
     by_name = {e["name"]: i for i, e in enumerate(GRID)}
-    out = []
+    picked = set()
     for w in wanted:
         hits = [i for n, i in by_name.items() if n == w or n.split("_")[0] == w]      # full name or id prefix (b01)
         if not hits:
             sys.exit(f"unknown grid entry '{w}' (see `python -m lsc_slt.s2t.sweep list`)")
-        out += [(i, GRID[i]) for i in hits]
-    return sorted(set(out), key=lambda t: t[0])
+        picked.update(hits)
+    return [(i, GRID[i]) for i in sorted(picked)]
 
 
 def validate_grid() -> None:

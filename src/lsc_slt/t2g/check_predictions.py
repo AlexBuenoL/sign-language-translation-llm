@@ -1,5 +1,6 @@
 """
-Stage 2: decode the T2G test split with a fine-tuned M2M100 checkpoint and print predictions, references and tokens.
+Stage 2: decode the T2G test split with the best fine-tuned M2M100 checkpoint and print predictions, references and
+tokens.
 
 Usage (cluster):  sbatch slurm/t2g/check_predictions.sh
 """
@@ -17,6 +18,7 @@ from transformers import (
 )
 
 from lsc_slt.t2g.data import load_dataset, split_dataset
+from lsc_slt.t2g.inference import resolve_t2g_checkpoint
 from lsc_slt.t2g.train_m2m import preprocess_function
 from lsc_slt.utils.paths import BASE_DIR
 
@@ -35,7 +37,8 @@ def main() -> None:
 
     # 1. Load dataset and gloss vocabulary mapping
     JSONL_PATH = f"{BASE_DIR}/data/t2g_dataset.jsonl"
-    MODEL_PATH = f"{BASE_DIR}/models/m2m_t2g/checkpoint-3640"
+    MODEL_PATH, _ = resolve_t2g_checkpoint(BASE_DIR)      # best checkpoint of the training run
+    print(f"Checkpoint: {MODEL_PATH}")
 
     texts, glosses = load_dataset(JSONL_PATH)
     print(f"Loaded {len(texts)} sentence pairs. Splitting data...")

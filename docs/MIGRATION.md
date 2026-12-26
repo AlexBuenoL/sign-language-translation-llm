@@ -1,7 +1,8 @@
 # Migration: numbered scripts → `lsc_slt` package
 
 The code moved from numbered scripts in the repo root to the package `src/lsc_slt/`. Flags, defaults, file names, run
-directories, seeds and training settings are unchanged. Existing checkpoints and interrupted runs load without
+directories, seeds and training settings are unchanged, apart from [four bug fixes](#bugs-fixed-after-the-refactor).
+Existing checkpoints and interrupted runs load without
 conversion: no saved file refers to a module of this project.
 
 The last version with the old scripts is the git tag `pre-refactor`.
@@ -140,6 +141,23 @@ The translation wrapper (`env-vllm`) was only tested with a stand-in for vLLM. B
 | `docs/2_stitching_and_eval.md` | `docs/stitching_and_eval.md` |
 | `docs/3_openmed_synthetic_data.md` | `docs/synthetic_data.md` |
 | `docs/4_s2t_qwen_training.md` | `docs/s2t_training.md` |
+
+## Bugs fixed after the refactor
+
+These four changes are in a commit of their own. They do not affect any existing result.
+
+| Command | Before | Now |
+|---|---|---|
+| `s2t.sweep submit --only ...`, `s2t.sweep run --name ...` | crashed with a `TypeError` | select the named entries |
+| `glosses.extract_raw` | wrote `raw_glosses.json` to the repo root | writes `data/raw_glosses.json`, where `glosses.normalize` reads it; stops without writing if it finds no glosses |
+| `t2g.check_predictions` | loaded the fixed path `checkpoint-3640` | loads the best checkpoint of `models/m2m_t2g/`, like stitching and synthetic generation, and prints its path |
+| `t2g.prepare_dataset` | counted ELAN time slots without a time as 0 ms | skips annotations that use them, like `poses.extract_clips` |
+
+Running `glosses.extract_raw` and `glosses.normalize` now rebuilds the gloss maps from the corpus. Before, `normalize`
+kept using the older list in `data/`. A leftover `raw_glosses.json` in the repo root is no longer used.
+
+Keep the existing `data/t2g_dataset.jsonl`: the last fix does not require a new one, and a regenerated file can change
+the train/validation/test split.
 
 ## What is not identical
 

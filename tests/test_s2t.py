@@ -54,5 +54,16 @@ def test_sweep_submits_the_wrapper(tmp_path):
     assert "sbatch --array=0,1,2" in out and "slurm/s2t/sweep.sh" in out
 
 
+def test_sweep_selects_entries_by_name(tmp_path):
+    """--only takes ids and names in any order; an entry named twice is submitted once."""
+    out = run_module("lsc_slt.s2t.sweep", "--base_dir", ".", "submit", "--print", "--only", "b03,b01,b01_paper", cwd=tmp_path)
+    assert "sbatch --array=0,2%1 " in out
+    done = tmp_path / "models/sweep/b01_paper"
+    done.mkdir(parents=True)
+    (done / "results.json").write_text("{}")
+    out = run_module("lsc_slt.s2t.sweep", "--base_dir", ".", "run", "--name", "b01", cwd=tmp_path)
+    assert "b01_paper: results.json exists -> skipped" in out
+
+
 def test_summarize_dry_run(tmp_path):
     run_module("lsc_slt.s2t.summarize", "--dry_run", cwd=tmp_path)
