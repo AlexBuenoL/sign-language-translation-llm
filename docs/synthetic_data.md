@@ -47,7 +47,7 @@ python -m lsc_slt.synthetic.prepare_sentences                    # full train sp
 cd /home/usuaris.new/alex.bueno/stitching && export PYTHONPATH=src
 python -m lsc_slt.synthetic.translate --dry_run                 # prints 5 prompts, no model (works locally)
 sbatch slurm/synthetic/translate.sh --max_samples 2000        # benchmark: read sent/s from logs/translate_meddialog_*.out
-sbatch --array=0-3 slurm/synthetic/translate.sh --num_shards 4  # full run, 4 parallel 2-GPU jobs
+sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2  # full run, 2 parallel 2-GPU jobs
 ```
   Throughput is unmeasured: benchmark 2,000 sentences first, and consider subsampling (the T2G + 3D coverage gate will discard many sentences anyway).
 - **Pre-filtering English inputs**: Step 0 already keeps conversational doctor–patient turns of 4–30 words, matching the clinical dialogue register of LSC-UPF (`OTO`, `DER`, `GIN` recordings) and removing boilerplate, URLs and overly long paragraphs.

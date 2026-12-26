@@ -14,7 +14,7 @@ they count as done; the downstream stage filters them.
 
     python -m lsc_slt.synthetic.translate --dry_run                      # no model, prints 5 prompts
     python -m lsc_slt.synthetic.translate --max_samples 2000             # benchmark / smoke test
-    sbatch --array=0-3 slurm/synthetic/translate.sh --num_shards 4      # 4 parallel 2-GPU jobs
+    sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2      # 2 parallel 2-GPU jobs
 """
 from __future__ import annotations
 

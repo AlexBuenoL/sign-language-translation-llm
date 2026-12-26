@@ -23,7 +23,6 @@ from lsc_slt.utils.paths import BASE_DIR
 from lsc_slt.utils.splits import split_indices
 
 DATA_DIR = f"{BASE_DIR}/data/lsc_upf_data"
-VOCAB_DIR = f"{BASE_DIR}/data/lsc_upf_vocab"
 
 TIER_ACTIVE = "Glossa mà activa"
 TIER_PASSIVE = "Glossa mà passiva"

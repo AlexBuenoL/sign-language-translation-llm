@@ -24,7 +24,7 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
 3. **Evaluation (Held-Out Real LSC-UPF Test Split — 279 samples):**
    - Always evaluate **both** Stage 5 and Stage 7 models on the exact same **real** 3D poses from the LSC-UPF test set (`random_state=42`).
    - Primary metrics: `sacrebleu`, `chrF`, and `ROUGE-L`, plus qualitative error analysis on medical terminology and question forms.
-## Implementation: Stage 4 baseline (`s2t/train.py`) [WRITTEN, not yet run]
+## Implementation: Stage 4 baseline (`s2t/train.py`) [DONE]
 - **Files:**
   - `s2t/data.py`: manifests -> preloaded tensors, `collate_s2t`.
   - `s2t/models.py`: pose encoders, `ByT5S2T` / `QwenS2T`, `build_s2t` / `save_s2t` / `load_s2t`.
@@ -89,7 +89,7 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
   - Covers both pose encoders × {canonical, relative + standardize}. For relative features it also checks that the pose block is unchanged, hand lm0 = 0, hand size and eye distance = 1, and that never-detected blocks become 0. For standardization it checks zero mean on the training frames, zero padding, and that the buffers survive save/reload.
   - `--dry_run_full_model` runs the same checks with the real pretrained backbone on a GPU.
 
-## Baseline selection sweep (`s2t/sweep.py`) [WRITTEN, not yet run]
+## Baseline selection sweep (`s2t/sweep.py`) [DONE; selected `q07_1.5b_conv_rel`]
 - **Purpose:** the advisor's protocol. The baseline's absolute score is not the point. Pick the best configuration trained on the **real** train split only (2,228 sentences), selected on real val, and keep it fixed. The synthetic-data model (Stage 6) is then trained with the same flags, so the comparison isolates the training data.
 - **Grid** (`GRID` in the script; the position is the SLURM array index, so append new entries at the end). There are 25 runs, at most ~39 GPU-hours (upper bound, before early stopping):
   - A. `b01`/`b02`: Zhang et al. recipe on ByT5-base (linear stride 2, Adafactor constant 5e-4, batch 32, beam 5, ≤ 512 frames), canonical / relative+std.
@@ -115,7 +115,7 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
   - The Adafactor/constant path passes `s2t/train.py --dry_run`.
   - An end-to-end run → skip → seed replicate → summary was exercised.
 
-## Stage 6: MedDialog 50k merging experiments (`slurm/s2t/meddialog50k_{joint,twostage}.sh`) [WRITTEN, not yet run]
+## Stage 6: MedDialog 50k merging experiments (`slurm/s2t/meddialog50k_{joint,twostage}.sh`) [DONE]
 - **Question:** does adding the 50,000 stitched MedDialog sentences (`data/meddialog_stitched_50k.json`, from `synthetic/generate.py`) to the 2,228 real LSC-UPF training sentences improve the selected baseline `q07_1.5b_conv_rel`? Two ways of merging are compared.
 - **Fixed configuration:** every run uses the `q07_1.5b_conv_rel` flags from `s2t/sweep.py`: Qwen2.5-1.5B-Instruct + LoRA r16/α32, `conv1d_mlp`, `--features relative --standardize`, `--max_target_length 192`, batch 8×2, AdamW cosine, seed 42. Only the data flags change; Stage 2 also changes the epochs and learning rates.
 - **Fair evaluation:** validation (early stopping, selection) is always the real `data/val_gt_poses.json` (279). The test split is always the real `data/test_gt_poses.json` (279), decoded with beam 5 by `s2t/evaluate.py`. Synthetic rows never enter val or test.
@@ -171,7 +171,7 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
   - Estimated ~0.054 s per row-epoch: 6–17 h per task; tasks 0–4 run in parallel on 5 GPUs.
 - **Transfer to the full set (~834k synthetic rows):** K does not carry over as such. Keeping K = 5 gives 1.3% real; keeping 18% real needs K ≈ 98, i.e. ~98 exposures of each real sentence per epoch. Read the ablation on the real fraction and on the real exposures at the best epoch (`realExp`), then pick the K that reproduces the better of the two at full scale.
 
-## Decoding repetition controls (`slurm/s2t/decoding_grid.sh`) [WRITTEN, not yet run]
+## Decoding repetition controls (`slurm/s2t/decoding_grid.sh`) [DONE]
 - **Why:** with plain beam 5, the two-stage model `_ft` produced 8/279 test outputs that were repetition loops ("sí, sí, sí, …", "vuit, vuit, vuit, …"; up to 144 words, 1.53× the reference length), and scored lower with beam 5 than with greedy (val 6.70 vs 8.60). up1 and up2 show the same in milder form (3 loops each).
 - **Options** (`QwenS2T.generate` / `ByT5S2T.generate`; default off = the original decoding):
   - `no_repeat_ngram_size N`: no token N-gram occurs twice in an output.
@@ -186,7 +186,7 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
   - `no_repeat_ngram_size=2` leaves no repeated token bigram (plain greedy on the tiny model repeated 60).
   - A tagged eval and the grid leave `results.json` byte-identical, and the grid's `base` reproduces `results.json` exactly.
 
-## Decoding results and Phase 0 (`slurm/s2t/phase0_stage2.sh`) [WRITTEN, not yet run]
+## Decoding results and Phase 0 (`slurm/s2t/phase0_stage2.sh`) [DONE]
 - **Decoding grid results** (2026-12-13; repetition setting selected on val; val / test BLEU, test chrF):
   - **two-stage `_ft` (nr3): 10.40 / 10.28, 29.03.** Its 8 test loops are gone; plain beam gave 6.70 / 6.65.
   - up5 (nr4): 10.06 / 8.93, 28.05
@@ -236,7 +236,7 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
   rather than milestones of a single run.
   - The joint / curriculum strategies A–F are dropped as the main track. Two-stage is the step-function limit of a curriculum, and the soft endings tested (replay, joint -> FT) were worse.
 
-## Full-MedDialog training (`slurm/s2t/full_stage1.sh` / `full_stage2.sh` / `final_seeds.sh`, `reporting/thesis_report.py`) [WRITTEN, not yet run]
+## Full-MedDialog training (`slurm/s2t/full_stage1.sh` / `full_stage2.sh` / `final_seeds.sh`, `reporting/thesis_report.py`) [Stages 1 and 2 DONE; replicates and report not yet run]
 - **Trainer additions** (`s2t/train.py`; old runs are unaffected because every new flag defaults to the old behaviour):
   - `--eval_every_samples N`: evaluate every N samples instead of once per epoch. `--patience` then counts evaluations, and `--min_train_samples` replaces `--min_epochs`.
   - `--max_train_samples`: replaces `--epochs` and sizes the lr schedule.
@@ -262,8 +262,8 @@ Train a multimodal Sign-to-Text model mapping LSC 3D pose sequences `(T, J, 3)` 
     - the earlier 50k pretrain (`full_s2_legacy50k`: links Phase 0 to the new protocol).
   - Each task is followed by `s2t/evaluate.py` (results.json) and `--decoding_grid`. Unready sources are skipped.
   - **The final Stage-1 checkpoint is the candidate with the best Stage-2 val BLEU (val-selected decoding).**
-- **Replicates** (`slurm/s2t/final_seeds.sh <selected run>`): Stage-2 seeds 43 and 44 (array 0-1). Optional index 2 runs Stage 2 from the same checkpoint of the Stage-1 seed-43 replicate.
-- **Report** (`reporting/thesis_report.py`, login node; needs numpy, sacrebleu and matplotlib):
+- **Replicates** (`slurm/s2t/final_seeds.sh <selected run>`) [WRITTEN, not yet run]: Stage-2 seeds 43 and 44 (array 0-1). Optional index 2 runs Stage 2 from the same checkpoint of the Stage-1 seed-43 replicate.
+- **Report** (`reporting/thesis_report.py`, login node; needs numpy, sacrebleu and matplotlib) [WRITTEN, not yet run]:
   - Selection: the val-based choice of the final model, with the command for the replicates.
   - Tables in `.tex` / `.md` / `.csv`:
     - main results with 95% paired-bootstrap CIs, and significance;

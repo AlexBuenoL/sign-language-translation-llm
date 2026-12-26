@@ -20,7 +20,7 @@ export TOKENIZERS_PARALLELISM=false
 
 # 3. Translate data/meddialog_en_sentences.jsonl (En->Ca). Extra args are forwarded, e.g.
 #      sbatch slurm/synthetic/translate.sh --max_samples 2000                    (benchmark / smoke test)
-#      sbatch --array=0-3 slurm/synthetic/translate.sh --num_shards 4            (4 parallel 2-GPU jobs)
+#      sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2            (2 parallel 2-GPU jobs)
 #      sbatch slurm/synthetic/translate.sh --dtype float16                       (V100/T4)
 #    Resumable: resubmitting the same command skips ids already in data/meddialog_ca_shard_<i>_of_<n>.jsonl.
 #    In an array job --shard_id defaults to $SLURM_ARRAY_TASK_ID (unless passed explicitly).
