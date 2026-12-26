@@ -15,7 +15,7 @@
 #   After each stage s2t/evaluate.py decodes real val + test (279 + 279, beam 5) -> models/<run>/results.json
 # A finished Stage 1 (models/<PRE>/results.json present) is not retrained when the job is resubmitted.
 # Submit:  sbatch slurm/s2t/meddialog50k_twostage.sh
-# Check:   python -m lsc_slt.s2t.train --dry_run --dry_run_pipeline --backbone qwen
+# Check:   python -m s2t.train --dry_run --dry_run_pipeline --backbone qwen
 
 source ~/miniconda3/etc/profile.d/conda.sh
 conda activate env-slt
@@ -35,16 +35,16 @@ Q07=(--backbone qwen --model_name Qwen/Qwen2.5-1.5B-Instruct --pose_encoder conv
 if [ -f "models/$PRE/results.json" ] && [ -f "models/$PRE/pose_encoder.pt" ]; then
     echo "Stage 1 already finished (models/$PRE/results.json) -> skipped"
 else
-    python -u -m lsc_slt.s2t.train --run_name "$PRE" "${Q07[@]}" \
+    python -u -m s2t.train --run_name "$PRE" "${Q07[@]}" \
         --epochs 20 --patience 5 --min_epochs 8 --lr_pose 1e-4 --lr_backbone 2e-5 \
         --real_upsample 0 --extra_train_json data/meddialog_stitched_50k.json \
         --no_final_eval
-    python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$PRE" --splits val test --num_beams 5 --strict_norm_stats
+    python -u -m s2t.evaluate --checkpoint "models/$PRE" --splits val test --num_beams 5 --strict_norm_stats
 fi
 
 # ---- Stage 2: real-only fine-tuning from the Stage-1 checkpoint
-python -u -m lsc_slt.s2t.train --run_name "$FT" "${Q07[@]}" --init_from "models/$PRE" \
+python -u -m s2t.train --run_name "$FT" "${Q07[@]}" --init_from "models/$PRE" \
     --epochs 15 --patience 5 --min_epochs 5 --lr_pose 3e-5 --lr_backbone 5e-6 \
     --real_upsample 1 \
     --no_final_eval
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$FT" --splits val test --num_beams 5 --strict_norm_stats
+python -u -m s2t.evaluate --checkpoint "models/$FT" --splits val test --num_beams 5 --strict_norm_stats

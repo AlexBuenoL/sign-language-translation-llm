@@ -35,7 +35,7 @@
 #   J=$(sbatch --parsable slurm/s2t/full_stage1.sh)
 #   for i in 1 2 3; do J=$(sbatch --parsable --dependency=afterany:$J slurm/s2t/full_stage1.sh); done
 # Afterwards s2t/evaluate.py writes results.json (plain beam 5) + decoding_grid.json for the best checkpoint.
-# Check: python -m lsc_slt.s2t.train --dry_run --dry_run_pipeline --backbone qwen   (long-run / resume checks included)
+# Check: python -m s2t.train --dry_run --dry_run_pipeline --backbone qwen   (long-run / resume checks included)
 
 source ~/miniconda3/etc/profile.d/conda.sh
 conda activate env-slt
@@ -76,10 +76,10 @@ if [ -f "models/$RUN/decoding_grid.json" ]; then
     echo "$RUN finished and evaluated (decoding_grid.json) -> skipped"
     exit 0
 fi
-python -u -m lsc_slt.s2t.train --run_name "$RUN" "${Q07[@]}" "${STAGE1[@]}" "${ARGS[@]}" "$@"
+python -u -m s2t.train --run_name "$RUN" "${Q07[@]}" "${STAGE1[@]}" "${ARGS[@]}" "$@"
 if [ ! -f "models/$RUN/train_done.json" ]; then
     echo "$RUN not finished (no train_done.json) -> resubmit this task to continue"
     exit 0
 fi
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5

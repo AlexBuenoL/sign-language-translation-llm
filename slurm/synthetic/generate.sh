@@ -29,4 +29,4 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the chec
 # T2G would silently fall back to the CPU (e.g. torch built for a newer CUDA than the node driver): stop instead
 python -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 'ERROR: torch cannot use the GPU')" || exit 1
 
-python -u -m lsc_slt.synthetic.generate "$@"
+python -u -m synthetic.generate "$@"

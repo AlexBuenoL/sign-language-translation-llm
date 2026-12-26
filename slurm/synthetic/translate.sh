@@ -31,4 +31,4 @@ EXTRA=()
 if [[ -n "${SLURM_ARRAY_TASK_ID:-}" && " $* " != *" --shard_id "* ]]; then
     EXTRA+=(--shard_id "$SLURM_ARRAY_TASK_ID")
 fi
-python -u -m lsc_slt.synthetic.translate "${EXTRA[@]}" "$@"
+python -u -m synthetic.translate "${EXTRA[@]}" "$@"

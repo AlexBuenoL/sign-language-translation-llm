@@ -24,8 +24,8 @@
 #
 # Submit:  sbatch slurm/s2t/phase0_stage2.sh                (6 tasks, 5 at a time; ~1.5-2 h each)
 #          sbatch --array=2,3 slurm/s2t/phase0_stage2.sh     (a subset)
-# Results: python -m lsc_slt.s2t.summarize               (training curves, plain beam)
-#          python -m lsc_slt.s2t.summarize --decoding    (with repetition controls: the numbers to compare)
+# Results: python -m s2t.summarize               (training curves, plain beam)
+#          python -m s2t.summarize --decoding    (with repetition controls: the numbers to compare)
 # A finished task (models/<RUN>/decoding_grid.json) is skipped; one with results.json only re-runs the grid.
 
 source ~/miniconda3/etc/profile.d/conda.sh
@@ -61,7 +61,7 @@ if [ -f "models/$RUN/decoding_grid.json" ]; then
     exit 0
 fi
 if [ ! -f "models/$RUN/results.json" ]; then
-    python -u -m lsc_slt.s2t.train --run_name "$RUN" "${Q07[@]}" "${STAGE2[@]}" "${ARGS[@]}" --no_final_eval "$@"
-    python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
+    python -u -m s2t.train --run_name "$RUN" "${Q07[@]}" "${STAGE2[@]}" "${ARGS[@]}" --no_final_eval "$@"
+    python -u -m s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
 fi
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5

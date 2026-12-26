@@ -1,4 +1,4 @@
-"""Shared helpers: run entry points as `python -m lsc_slt...` in a temporary working directory.
+"""Shared helpers: run entry points as `python -m <stage>.<module>` in a temporary working directory.
 
 The tests never write into data/, models/, logs/ or reports/ of the repository. Tests that need the JSON manifests
 in data/ or the Hugging Face tokenizers are skipped when those are missing (e.g. on a fresh clone without network).

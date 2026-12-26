@@ -1,5 +1,5 @@
 # Stage 6: MedDialog Translation & Synthetic Dataset Pipeline [TODO]
-> Code paths are relative to `src/lsc_slt/`. Run `python -m lsc_slt...` commands from the repo root with
+> Code paths are relative to `src/`. Run the `python -m ...` commands from the repo root with
 > `export PYTHONPATH=src` (the `slurm/` wrappers set it) or after `pip install -e .`.
 
 ## Goal
@@ -17,9 +17,9 @@ Fields: `patient_message`, `doctor_response`, `dialogue_context`. We use `patien
 Run on a CPU compute node (e.g. via `srun`; no SLURM wrapper). Needs `datasets` and `nltk` (+ `punkt_tab`) in `env-slt`; both are imported lazily, so `--dry_run` works locally with the stdlib only.
 ```bash
 cd /home/usuaris.new/alex.bueno/stitching && export PYTHONPATH=src
-python -m lsc_slt.synthetic.prepare_sentences --dry_run          # synthetic rows, asserts, writes nothing
-python -m lsc_slt.synthetic.prepare_sentences --max_rows 1000    # smoke test
-python -m lsc_slt.synthetic.prepare_sentences                    # full train split
+python -m synthetic.prepare_sentences --dry_run          # synthetic rows, asserts, writes nothing
+python -m synthetic.prepare_sentences --max_rows 1000    # smoke test
+python -m synthetic.prepare_sentences                    # full train split
 ```
 1. Load `OpenMed/MedDialog` (`split="train"`), optionally limited with `--max_rows N`.
 2. Extract `patient_message` (`speaker="patient"`) and `doctor_response` (`speaker="doctor"`); `row_idx` is the row index in the train split.
@@ -45,7 +45,7 @@ python -m lsc_slt.synthetic.prepare_sentences                    # full train sp
 - **Sharding & resume:** row `i` of `data/meddialog_en_sentences.jsonl` goes to shard `i % --num_shards`; output `data/meddialog_ca_shard_{shard_id}_of_{num_shards}.jsonl` with `{"id", "row_idx", "speaker", "en", "ca"}` (whitespace/newlines in `ca` collapsed; empty translations kept as `"ca": ""` and filtered downstream). Output is appended and `fsync`'d every `--chunk_size 2048` rows; rerunning the same command skips finished ids and repairs a truncated last line, so timeouts/preemption lose at most one chunk. In a SLURM array job `--shard_id` defaults to `$SLURM_ARRAY_TASK_ID`.
 ```bash
 cd /home/usuaris.new/alex.bueno/stitching && export PYTHONPATH=src
-python -m lsc_slt.synthetic.translate --dry_run                 # prints 5 prompts, no model (works locally)
+python -m synthetic.translate --dry_run                 # prints 5 prompts, no model (works locally)
 sbatch slurm/synthetic/translate.sh --max_samples 2000        # benchmark: read sent/s from logs/translate_meddialog_*.out
 sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2  # full run, 2 parallel 2-GPU jobs
 ```
@@ -53,7 +53,7 @@ sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2  # full run, 2 pa
 - **Pre-filtering English inputs**: Step 0 already keeps conversational doctor–patient turns of 4–30 words, matching the clinical dialogue register of LSC-UPF (`OTO`, `DER`, `GIN` recordings) and removing boilerplate, URLs and overly long paragraphs.
 
 ## Steps 2–3: Filtering, T2G, Stitching & Serialization (`synthetic/generate.py`, 1 GPU)
-**Run:** `sbatch slurm/synthetic/generate.sh [--max_kept 50000]` (SLURM `-p mt --gres=gpu:1`, 40G RAM, 12 h, `env-slt`, `PYTHONNOUSERSITE=1`; log `logs/meddialog_slt_<jobid>.out`). **Check:** `python -m lsc_slt.synthetic.generate --dry_run --base_dir .` (works locally).
+**Run:** `sbatch slurm/synthetic/generate.sh [--max_kept 50000]` (SLURM `-p mt --gres=gpu:1`, 40G RAM, 12 h, `env-slt`, `PYTHONNOUSERSITE=1`; log `logs/meddialog_slt_<jobid>.out`). **Check:** `python -m synthetic.generate --dry_run --base_dir .` (works locally).
 ```bash
 cd /home/usuaris.new/alex.bueno/stitching
 sbatch slurm/synthetic/generate.sh --max_kept 2000     # smoke test: T2G sent/s + funnel in the log

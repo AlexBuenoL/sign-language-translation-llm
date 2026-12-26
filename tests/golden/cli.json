@@ -1,5 +1,5 @@
 {
-"lsc_slt.poses.extract_clips": [
+"poses.extract_clips": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching/data/lsc_upf_data'", "dest": "data_dir", "nargs": "None", "opts": ["--data_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
@@ -11,7 +11,7 @@
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "limit_files", "nargs": "None", "opts": ["--limit_files"], "required": false, "type": "int"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.poses.extract_poses": [
+"poses.extract_poses": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "data_dir", "nargs": "None", "opts": ["--data_dir"], "required": false, "type": "None"},
@@ -24,7 +24,7 @@
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "overwrite", "nargs": "0", "opts": ["--overwrite"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.poses.visualize": [
+"poses.visualize": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "data_dir", "nargs": "None", "opts": ["--data_dir"], "required": false, "type": "None"},
@@ -38,7 +38,7 @@
   {"choices": null, "cls": "_StoreAction", "default": "1.0", "dest": "slowdown", "nargs": "None", "opts": ["--slowdown"], "required": false, "type": "float"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.reporting.thesis_report": [
+"reporting.thesis_report": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "out", "nargs": "None", "opts": ["--out"], "required": false, "type": "None"},
@@ -47,7 +47,7 @@
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "no_figures", "nargs": "0", "opts": ["--no_figures"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.s2t.evaluate": [
+"s2t.evaluate": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "checkpoint", "nargs": "None", "opts": ["--checkpoint"], "required": false, "type": "None"},
@@ -67,19 +67,19 @@
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"},
   {"choices": ["byt5", "qwen"], "cls": "_StoreAction", "default": "'qwen'", "dest": "backbone", "nargs": "None", "opts": ["--backbone"], "required": false, "type": "None"}
 ],
-"lsc_slt.s2t.summarize": [
+"s2t.summarize": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "['baseline_qwen_st2', 'q07_1.5b_conv_rel_meddialog50k_pretrain', 'q07_1.5b_conv_rel_meddialog50k_ft', 'q07_1.5b_conv_rel_meddialog50k_joint', 'q07_1.5b_conv_rel_md50k_up1', 'q07_1.5b_conv_rel_md50k_up2', 'q07_1.5b_conv_rel_md50k_up5', 'q07_1.5b_conv_rel_md50k_up10', 'q07_1.5b_conv_rel_md50k_up20', 'q07_1.5b_conv_rel_real_up22', 'q07_1.5b_conv_rel_meddialog50k_ft_lr0.5x', 'q07_1.5b_conv_rel_meddialog50k_ft_lr2x', 'q07_1.5b_conv_rel_meddialog50k_ft_seed43', 'q07_1.5b_conv_rel_meddialog50k_ft_seed44', 'q07_1.5b_conv_rel_meddialog50k_ft_replay20', 'q07_1.5b_conv_rel_md50k_up5_ft']", "dest": "runs", "nargs": "'+'", "opts": ["--runs"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "decoding", "nargs": "0", "opts": ["--decoding"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.s2t.sweep": [
+"s2t.sweep": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": {"check": [{"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreAction", "default": "42", "dest": "seed", "nargs": "None", "opts": ["--seed"], "required": false, "type": "int"}], "list": [{"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"}], "run": [{"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "index", "nargs": "None", "opts": ["--index"], "required": false, "type": "int"}, {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "name", "nargs": "None", "opts": ["--name"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreAction", "default": "42", "dest": "seed", "nargs": "None", "opts": ["--seed"], "required": false, "type": "int"}, {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "force", "nargs": "0", "opts": ["--force"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "keep_weights", "nargs": "0", "opts": ["--keep_weights"], "required": false, "type": "None"}], "submit": [{"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "only", "nargs": "None", "opts": ["--only"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreAction", "default": "42", "dest": "seed", "nargs": "None", "opts": ["--seed"], "required": false, "type": "int"}, {"choices": null, "cls": "_StoreAction", "default": "1", "dest": "concurrency", "nargs": "None", "opts": ["--concurrency"], "required": false, "type": "int"}, {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "print", "nargs": "0", "opts": ["--print"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "keep_weights", "nargs": "0", "opts": ["--keep_weights"], "required": false, "type": "None"}], "summary": [{"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "show_test", "nargs": "0", "opts": ["--show_test"], "required": false, "type": "None"}, {"choices": null, "cls": "_StoreAction", "default": "3", "dest": "top", "nargs": "None", "opts": ["--top"], "required": false, "type": "int"}]}, "cls": "_SubParsersAction", "default": "None", "dest": "cmd", "nargs": "'A...'", "opts": [], "required": true, "type": "None"}
 ],
-"lsc_slt.s2t.train": [
+"s2t.train": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": ["byt5", "qwen"], "cls": "_StoreAction", "default": "'qwen'", "dest": "backbone", "nargs": "None", "opts": ["--backbone"], "required": false, "type": "None"},
@@ -143,7 +143,7 @@
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run_full_model", "nargs": "0", "opts": ["--dry_run_full_model"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run_pipeline", "nargs": "0", "opts": ["--dry_run_pipeline"], "required": false, "type": "None"}
 ],
-"lsc_slt.stitching.evaluate": [
+"stitching.evaluate": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "t2g_ckpt", "nargs": "None", "opts": ["--t2g_ckpt"], "required": false, "type": "None"},
@@ -159,7 +159,7 @@
   {"choices": null, "cls": "_StoreAction", "default": "16", "dest": "batch_size", "nargs": "None", "opts": ["--batch_size"], "required": false, "type": "int"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.stitching.generate_train": [
+"stitching.generate_train": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "max_items", "nargs": "None", "opts": ["--max_items"], "required": false, "type": "int"},
@@ -168,7 +168,7 @@
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "overwrite", "nargs": "0", "opts": ["--overwrite"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.synthetic.generate": [
+"synthetic.generate": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "['data/meddialog_ca_shard_0_of_2.jsonl', 'data/meddialog_ca_shard_1_of_2.jsonl']", "dest": "inputs", "nargs": "'+'", "opts": ["--inputs"], "required": false, "type": "None"},
@@ -193,7 +193,7 @@
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "overwrite", "nargs": "0", "opts": ["--overwrite"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.synthetic.prepare_sentences": [
+"synthetic.prepare_sentences": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "output", "nargs": "None", "opts": ["--output"], "required": false, "type": "None"},
@@ -202,7 +202,7 @@
   {"choices": null, "cls": "_StoreAction", "default": "30", "dest": "max_words", "nargs": "None", "opts": ["--max_words"], "required": false, "type": "int"},
   {"choices": null, "cls": "_StoreTrueAction", "default": "False", "dest": "dry_run", "nargs": "0", "opts": ["--dry_run"], "required": false, "type": "None"}
 ],
-"lsc_slt.synthetic.translate": [
+"synthetic.translate": [
   {"choices": null, "cls": "_HelpAction", "default": "'==SUPPRESS=='", "dest": "help", "nargs": "0", "opts": ["-h", "--help"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "'/home/usuaris.new/alex.bueno/stitching'", "dest": "base_dir", "nargs": "None", "opts": ["--base_dir"], "required": false, "type": "None"},
   {"choices": null, "cls": "_StoreAction", "default": "None", "dest": "input", "nargs": "None", "opts": ["--input"], "required": false, "type": "None"},

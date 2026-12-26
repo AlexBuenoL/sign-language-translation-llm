@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from lsc_slt.glosses import extract_raw, normalize
-from lsc_slt.t2g import prepare_dataset
+from glosses import extract_raw, normalize
+from t2g import prepare_dataset
 
 TIERS = ("Traducció", "Glossa mà activa", "Glossa mà passiva")
 
@@ -53,7 +53,7 @@ def test_annotations_without_a_time_are_skipped(tmp_path):
 def test_check_predictions_loads_the_best_checkpoint(tmp_path, monkeypatch):
     for name in ("torch", "transformers", "datasets", "evaluate", "sklearn"):
         pytest.importorskip(name)
-    from lsc_slt.t2g import check_predictions
+    from t2g import check_predictions
 
     class Loaded(Exception):
         pass

@@ -1,5 +1,5 @@
 # Stage 1–3: Gloss Cleaning & Text-to-Gloss (T2G) Pipeline [DONE]
-> Code paths are relative to `src/lsc_slt/`. Run `python -m lsc_slt...` commands from the repo root with
+> Code paths are relative to `src/`. Run the `python -m ...` commands from the repo root with
 > `export PYTHONPATH=src` (the `slurm/` wrappers set it) or after `pip install -e .`.
 
 ## Corpus & Data Schema

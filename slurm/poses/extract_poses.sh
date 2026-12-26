@@ -18,4 +18,4 @@ export PYTHONNOUSERSITE=1
 cd /home/usuaris.new/alex.bueno/stitching
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the checkout, no pip install needed
 export OMP_NUM_THREADS=2 GLOG_minloglevel=2 TF_CPP_MIN_LOG_LEVEL=2
-python -u -m lsc_slt.poses.extract_poses --workers 8 "$@"
+python -u -m poses.extract_poses --workers 8 "$@"

@@ -69,7 +69,7 @@ if [ ! -f "$INIT/s2t_config.json" ] || [ ! -f "$INIT/norm_stats.pt" ]; then
     exit 0
 fi
 if [ ! -f "models/$RUN/results.json" ]; then
-    python -u -m lsc_slt.s2t.train --run_name "$RUN" "${Q07[@]}" --init_from "$INIT" "${STAGE2[@]}" --seed "$SEED" "$@"
-    python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
+    python -u -m s2t.train --run_name "$RUN" "${Q07[@]}" --init_from "$INIT" "${STAGE2[@]}" --seed "$SEED" "$@"
+    python -u -m s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
 fi
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5

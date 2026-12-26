@@ -17,4 +17,4 @@ export PYTHONNOUSERSITE=1                 # no ~/.local packages shadowing the e
 #    (extra args are forwarded, e.g. --max_items 20, --no-own_clip_fallback)
 cd /home/usuaris.new/alex.bueno/stitching
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the checkout, no pip install needed
-python -u -m lsc_slt.stitching.generate_train "$@"
+python -u -m stitching.generate_train "$@"

@@ -26,7 +26,7 @@
 # selected epoch is chosen on the metric that is reported.
 # Submit:  sbatch slurm/s2t/upsample_sweep.sh                 (tasks 0-4, 5 GPUs in parallel)
 #          sbatch --array=5 slurm/s2t/upsample_sweep.sh       (real-only control)
-# Results: python -m lsc_slt.s2t.summarize
+# Results: python -m s2t.summarize
 # A task whose models/<run>/results.json exists is skipped (resubmission-safe).
 
 source ~/miniconda3/etc/profile.d/conda.sh
@@ -56,5 +56,5 @@ if [ -f "models/$RUN/results.json" ]; then
     exit 0
 fi
 echo "task $SLURM_ARRAY_TASK_ID: $RUN (K=$K)"
-python -u -m lsc_slt.s2t.train --run_name "$RUN" "${Q07[@]}" "${SCHEDULE[@]}" "${DATA[@]}" --no_final_eval "$@"
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
+python -u -m s2t.train --run_name "$RUN" "${Q07[@]}" "${SCHEDULE[@]}" "${DATA[@]}" --no_final_eval "$@"
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats

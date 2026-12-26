@@ -20,4 +20,4 @@ export PYTHONNOUSERSITE=1                 # no ~/.local packages shadowing the e
 #      sbatch slurm/s2t/train.sh --backbone qwen --dry_run --dry_run_full_model   (GPU smoke test)
 cd /home/usuaris.new/alex.bueno/stitching
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the checkout, no pip install needed
-python -u -m lsc_slt.s2t.train "$@"
+python -u -m s2t.train "$@"

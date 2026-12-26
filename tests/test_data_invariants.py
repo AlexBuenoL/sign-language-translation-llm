@@ -5,14 +5,14 @@ import json
 import pytest
 from conftest import DATA
 
-from lsc_slt.glosses.normalize import build_stitching_maps, standardize_gloss
+from glosses.normalize import build_stitching_maps, standardize_gloss
 
 N_SENTENCES = 2790                  # lines of data/t2g_dataset.jsonl
 
 
 def test_split_is_the_recorded_one():
     pytest.importorskip("sklearn")
-    from lsc_slt.utils.splits import EXPECTED_SPLIT_SIZES, split_indices
+    from utils.splits import EXPECTED_SPLIT_SIZES, split_indices
     parts = split_indices(N_SENTENCES)
     assert [len(p) for p in parts] == list(EXPECTED_SPLIT_SIZES.values()) == [2232, 279, 279]
     assert sorted(i for p in parts for i in p) == list(range(N_SENTENCES))
@@ -23,7 +23,7 @@ def test_split_is_the_recorded_one():
 @pytest.mark.parametrize("split, name", [("val", "val_gt_poses.json"), ("test", "test_gt_poses.json")])
 def test_manifests_belong_to_their_split(split, name):
     pytest.importorskip("sklearn")
-    from lsc_slt.utils.splits import load_t2g, split_indices
+    from utils.splits import load_t2g, split_indices
     if not (DATA / name).exists() or not (DATA / "t2g_dataset.jsonl").exists():
         pytest.skip("data/ manifests missing")
     metas = load_t2g(DATA / "t2g_dataset.jsonl")

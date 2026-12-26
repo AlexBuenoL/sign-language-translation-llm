@@ -17,4 +17,4 @@ export PYTHONNOUSERSITE=1                 # no ~/.local packages shadowing the e
 # 3. Stitch + evaluate the 279 validation sentences (extra args are forwarded, e.g. --max_samples 20)
 cd /home/usuaris.new/alex.bueno/stitching
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the checkout, no pip install needed
-python -u -m lsc_slt.stitching.evaluate "$@"
+python -u -m stitching.evaluate "$@"

@@ -13,7 +13,7 @@
 #                  rows, reshuffled every epoch; early stopping / selection on the REAL val split (279)
 #   then s2t/evaluate.py decodes real val + test (279 + 279, beam 5) -> models/<RUN>/results.json
 # Submit:  sbatch slurm/s2t/meddialog50k_joint.sh            (extra args go to s2t/train.py, e.g. --seed 43)
-# Check:   python -m lsc_slt.s2t.train --dry_run --dry_run_pipeline --backbone qwen
+# Check:   python -m s2t.train --dry_run --dry_run_pipeline --backbone qwen
 
 source ~/miniconda3/etc/profile.d/conda.sh
 conda activate env-slt
@@ -28,9 +28,9 @@ RUN=q07_1.5b_conv_rel_meddialog50k_joint
 Q07=(--backbone qwen --model_name Qwen/Qwen2.5-1.5B-Instruct --pose_encoder conv1d_mlp
      --features relative --standardize --max_target_length 192)
 
-python -u -m lsc_slt.s2t.train --run_name "$RUN" "${Q07[@]}" \
+python -u -m s2t.train --run_name "$RUN" "${Q07[@]}" \
     --epochs 20 --patience 5 --min_epochs 8 --lr_pose 1e-4 --lr_backbone 2e-5 \
     --real_upsample 5 --extra_train_json data/meddialog_stitched_50k.json --max_total_train 50000 \
     --no_final_eval "$@"
 
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats

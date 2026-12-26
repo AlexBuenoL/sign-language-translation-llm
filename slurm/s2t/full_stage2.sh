@@ -36,7 +36,7 @@
 #                                           (the earlier 50k Stage 1: cosine, 20 epochs; only the Stage-2
 #                                           val decoding differs from q07_1.5b_conv_rel_meddialog50k_ft)
 # Milestones that the full run never reached (early stop) are skipped. The final Stage-1 checkpoint is the
-# candidate with the best Stage-2 val BLEU (val-selected decoding): python -m lsc_slt.reporting.thesis_report prints it.
+# candidate with the best Stage-2 val BLEU (val-selected decoding): python -m reporting.thesis_report prints it.
 #
 # Submit (after Stage 1):  sbatch slurm/s2t/full_stage2.sh             (17 tasks, 5 at a time, ~1.5-2 h each)
 #                          sbatch --array=5-9 slurm/s2t/full_stage2.sh  (a subset, e.g. milestones while Stage 1 runs)
@@ -96,7 +96,7 @@ if [ ! -f "$READY" ] || [ ! -f "models/$SRC/s2t_config.json" ]; then
     exit 0
 fi
 if [ ! -f "models/$RUN/results.json" ]; then
-    python -u -m lsc_slt.s2t.train --run_name "$RUN" "${Q07[@]}" --init_from "models/$SRC" "${STAGE2[@]}" "$@"
-    python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
+    python -u -m s2t.train --run_name "$RUN" "${Q07[@]}" --init_from "models/$SRC" "${STAGE2[@]}" "$@"
+    python -u -m s2t.evaluate --checkpoint "models/$RUN" --splits val test --num_beams 5 --strict_norm_stats
 fi
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5

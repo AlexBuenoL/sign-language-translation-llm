@@ -17,4 +17,4 @@ export PYTHONNOUSERSITE=1                 # no ~/.local packages shadowing the e
 # 3. Run your Python training script
 cd /home/usuaris.new/alex.bueno/stitching
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the checkout, no pip install needed
-python -u -m lsc_slt.t2g.train_m2m
+python -u -m t2g.train_m2m

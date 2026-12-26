@@ -30,8 +30,8 @@ def test_import(module):
 
 def test_login_node_modules_are_light():
     """sweep / summarize run on the login node, translate in env-vllm: no torch (or numpy) at import."""
-    code = ("import sys, lsc_slt.s2t.sweep, lsc_slt.s2t.summarize, lsc_slt.synthetic.translate, "
-            "lsc_slt.synthetic.prepare_sentences; print([m for m in ('torch', 'numpy', 'transformers') if m in sys.modules])")
+    code = ("import sys, s2t.sweep, s2t.summarize, synthetic.translate, "
+            "synthetic.prepare_sentences; print([m for m in ('torch', 'numpy', 'transformers') if m in sys.modules])")
     out = subprocess.run([sys.executable, "-c", code], cwd=SRC, capture_output=True, text=True)
     assert out.stdout.strip() == "[]", out.stdout + out.stderr
 
@@ -80,9 +80,9 @@ def test_resolved_settings():
     stitching configuration and the decoding grid (tests/golden/settings.json, taken from the original scripts)."""
     for name in ("torch", "transformers", "scipy"):
         pytest.importorskip(name)
-    from lsc_slt.s2t import evaluate, sweep
-    from lsc_slt.s2t.args import parse_args
-    from lsc_slt.stitching.config import StitchConfig
+    from s2t import evaluate, sweep
+    from s2t.args import parse_args
+    from stitching.config import StitchConfig
 
     def resolved(argv):
         return json.loads(json.dumps(vars(parse_args(argv)), default=str))
@@ -104,7 +104,7 @@ def test_slurm_wrapper(path):
     text = path.read_text(encoding="utf-8")
     subprocess.run(["bash", "-n", str(path)], check=True)
     assert "#SBATCH" in text and 'export PYTHONPATH="$PWD/src' in text
-    called = set(re.findall(r"-m (lsc_slt[\w.]*)", text))
+    called = set(re.findall(r"python(?: -u)? -m ([\w.]+)", text))
     assert called and called <= set(MODULES), called - set(MODULES)
     if "conda activate env-slt" in text:
         assert "export PYTHONNOUSERSITE=1" in text

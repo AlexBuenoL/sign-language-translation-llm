@@ -34,13 +34,13 @@ real poses + Catalan text ─────────────── s2t: tra
 
 | Path | Contents |
 |---|---|
-| `src/lsc_slt/glosses` | Extraction and normalization of the LSC-UPF gloss annotations |
-| `src/lsc_slt/t2g` | Text-to-gloss dataset, training (M2M100, ByT5) and inference |
-| `src/lsc_slt/poses` | Gloss video clips, MediaPipe 3D poses, visual checks |
-| `src/lsc_slt/stitching` | Clip selection, transitions and filtering, quality evaluation, stitched train set |
-| `src/lsc_slt/synthetic` | MedDialog sentences, English → Catalan translation, synthetic pose generation |
-| `src/lsc_slt/s2t` | Sign2Text data, models, training, evaluation, sweep and result tables |
-| `src/lsc_slt/reporting` | Thesis tables, figures and significance tests |
+| `src/glosses` | Extraction and normalization of the LSC-UPF gloss annotations |
+| `src/t2g` | Text-to-gloss dataset, training (M2M100, ByT5) and inference |
+| `src/poses` | Gloss video clips, MediaPipe 3D poses, visual checks |
+| `src/stitching` | Clip selection, transitions and filtering, quality evaluation, stitched train set |
+| `src/synthetic` | MedDialog sentences, English → Catalan translation, synthetic pose generation |
+| `src/s2t` | Sign2Text data, models, training, evaluation, sweep and result tables |
+| `src/reporting` | Thesis tables, figures and significance tests |
 | `slurm/` | One SLURM wrapper per job, grouped by stage; the record of every experiment that was run |
 | `envs/` | Conda environments |
 | `docs/` | Design and results of each stage; [docs/MIGRATION.md](docs/MIGRATION.md) maps the old script names |
@@ -69,7 +69,7 @@ export PYTHONPATH=src
 Keep `--no-deps` on the cluster: it stops pip from replacing the CUDA 12.8 build of torch.
 
 Paths and accounts are those of the original cluster. To run elsewhere, change `BASE_DIR` and `LSC_UPF_DIR` in
-[src/lsc_slt/utils/paths.py](src/lsc_slt/utils/paths.py), and the `#SBATCH` and `cd` lines of the wrappers.
+[src/utils/paths.py](src/utils/paths.py), and the `#SBATCH` and `cd` lines of the wrappers.
 
 ## Running the pipeline
 
@@ -78,14 +78,14 @@ Run from the repository root. The modules in `glosses` and `t2g` take no options
 
 | Stage | Command | Main output |
 |---|---|---|
-| 1. Glosses | `python -m lsc_slt.glosses.extract_raw`<br>`python -m lsc_slt.glosses.normalize` | `data/raw_to_clean_map.json`, `data/clean_to_raw_map.json` |
-| 2. Text-to-gloss | `python -m lsc_slt.t2g.prepare_dataset` (see the warning below)<br>`sbatch slurm/t2g/train_m2m.sh` | `data/t2g_dataset.jsonl`, `models/m2m_t2g/` |
-| 3. Clips and 3D poses | `python -m lsc_slt.poses.extract_clips`<br>`sbatch slurm/poses/extract_poses.sh` | `data/raw_gloss_to_poses.json`, `data/{train,val,test}_gt_poses.json` |
+| 1. Glosses | `python -m glosses.extract_raw`<br>`python -m glosses.normalize` | `data/raw_to_clean_map.json`, `data/clean_to_raw_map.json` |
+| 2. Text-to-gloss | `python -m t2g.prepare_dataset` (see the warning below)<br>`sbatch slurm/t2g/train_m2m.sh` | `data/t2g_dataset.jsonl`, `models/m2m_t2g/` |
+| 3. Clips and 3D poses | `python -m poses.extract_clips`<br>`sbatch slurm/poses/extract_poses.sh` | `data/raw_gloss_to_poses.json`, `data/{train,val,test}_gt_poses.json` |
 | 4. Stitching | `sbatch slurm/stitching/evaluate.sh` | `logs/stitching_eval_report.json` |
-| 5. Translation | `python -m lsc_slt.synthetic.prepare_sentences`<br>`sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2` | `data/meddialog_ca_shard_{0,1}_of_2.jsonl` |
+| 5. Translation | `python -m synthetic.prepare_sentences`<br>`sbatch --array=0-1 slurm/synthetic/translate.sh --num_shards 2` | `data/meddialog_ca_shard_{0,1}_of_2.jsonl` |
 | 6. Synthetic poses | `sbatch slurm/synthetic/generate.sh --max_kept 50000` | `data/meddialog_stitched_50k.json` |
-| 7. Sign2Text | `python -m lsc_slt.s2t.sweep submit` (baseline selection)<br>`sbatch slurm/s2t/meddialog50k_twostage.sh` | `models/<run>/results.json` |
-| 8. Report | `python -m lsc_slt.reporting.thesis_report` | `reports/thesis/` |
+| 7. Sign2Text | `python -m s2t.sweep submit` (baseline selection)<br>`sbatch slurm/s2t/meddialog50k_twostage.sh` | `models/<run>/results.json` |
+| 8. Report | `python -m reporting.thesis_report` | `reports/thesis/` |
 
 > **Do not regenerate `data/t2g_dataset.jsonl` if you have it.** The order of its lines defines the 80/10/10 split,
 > and that order depends on how the file system lists the `.eaf` files. A regenerated file can move sentences
@@ -123,7 +123,7 @@ mv models/q07_1.5b_conv_rel_meddialog50k_{pretrain,ft,ft_seed43,ft_seed44} model
    ```
 4. Print the table:
    ```bash
-   python -m lsc_slt.s2t.summarize --decoding
+   python -m s2t.summarize --decoding
    ```
 
 Expect values in the range of the three original seeds, 10.38 ± 0.07 validation and 9.94 ± 0.38 test BLEU, not the

@@ -18,8 +18,8 @@
 # the comparison stays fair.
 # Submit:  sbatch slurm/s2t/decoding_grid.sh                  (all 9, 5 at a time; ~30-45 min each)
 #          sbatch --array=0 slurm/s2t/decoding_grid.sh        (two-stage only)
-# Results: python -m lsc_slt.s2t.summarize --decoding
-# Check:   python -m lsc_slt.s2t.train --dry_run --dry_run_pipeline --backbone qwen
+# Results: python -m s2t.summarize --decoding
+# Check:   python -m s2t.train --dry_run --dry_run_pipeline --backbone qwen
 
 source ~/miniconda3/etc/profile.d/conda.sh
 conda activate env-slt
@@ -38,4 +38,4 @@ if [ -f "models/$RUN/decoding_grid.json" ]; then
     echo "$RUN: decoding_grid.json exists -> skipped (delete it to redo)"
     exit 0
 fi
-python -u -m lsc_slt.s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5 "$@"
+python -u -m s2t.evaluate --checkpoint "models/$RUN" --decoding_grid --num_beams 5 "$@"

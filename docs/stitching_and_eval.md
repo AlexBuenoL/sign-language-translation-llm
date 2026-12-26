@@ -1,5 +1,5 @@
 # Stage 4: 3D Pose Stitching & Quality Evaluation [TODO]
-> Code paths are relative to `src/lsc_slt/`. Run `python -m lsc_slt...` commands from the repo root with
+> Code paths are relative to `src/`. Run the `python -m ...` commands from the repo root with
 > `export PYTHONPATH=src` (the `slurm/` wrappers set it) or after `pip install -e .`.
 
 ## Goal
@@ -14,7 +14,7 @@ Build a deterministic + kinematic pose-stitching pipeline that converts a sequen
    - For synthetic corpus generation, filter out sentences where `< 85–90%` of predicted glosses exist in the 3D inventory. For remaining minor OOVs, optionally substitute the nearest in-vocabulary gloss via cosine similarity of Catalan word embeddings.
 
 ### Clip Extraction: `poses/extract_clips.py` -> `data/raw_gloss_to_clips.json`
-Run directly (no `.sh`): `python -m lsc_slt.poses.extract_clips [--workers N] [--overwrite] [--keep_unmapped] [--dry_run] [--data_dir ... --base_dir ...]`.
+Run directly (no `.sh`): `python -m poses.extract_clips [--workers N] [--overwrite] [--keep_unmapped] [--dry_run] [--data_dir ... --base_dir ...]`.
 - **Input:** `.eaf` + `.mp4`/`.mov` in `/home/usuaris.new/alex.bueno/stitching/data/lsc_upf_data`; `data/raw_to_clean_map.json`; `data/t2g_dataset.jsonl` (for splits).
 - **Video resolution:** the `/Volumes/LaCie/...` `MEDIA_URL` prefix is ignored; the video is looked up next to the `.eaf` by the `RELATIVE_MEDIA_URL`/`MEDIA_URL` basename stem (fallback: `.eaf` stem), `.mp4`/`.mov`, case-insensitive.
 - **Annotations:** `ALIGNABLE_ANNOTATION`s of `Glossa mà activa` and `Glossa mà passiva` (ms from `TIME_ORDER`). A passive annotation with the same raw gloss and overlapping time as an active one (symmetric two-handed sign) is dropped, keeping the active one. `end_ms <= start_ms` is skipped.
@@ -25,7 +25,7 @@ Run directly (no `.sh`): `python -m lsc_slt.poses.extract_clips [--workers N] [-
 - **Split invariant:** `split` (`train`/`val`/`test`) reproduces the 80/10/10 `train_test_split(random_state=42)` of `t2g/train_m2m.py` over the lines of `t2g_dataset.jsonl`, and a clip inherits the split of the `Traducció` sentence containing its temporal midpoint (same rule as `t2g/prepare_dataset.py`). Clips outside any sentence get `"unassigned"`. Only `train` clips should feed synthetic generation when evaluating on val/test.
 
 ### 3D Pose Extraction: `poses/extract_poses.py` -> `data/lsc_upf_poses_3d/`
-Run: `sbatch slurm/poses/extract_poses.sh` (conda `env-pose` (separate from `env-slt`: mediapipe 0.10.14 needs numpy<2), CPU only, resumable; log `logs/extract_3d_<jobid>.out`). Local/cluster check: `python -m lsc_slt.poses.extract_poses --dry_run` (verifies inputs, split sizes, writes `data/pose_extraction_dry_run.json`, runs a NaN-free `assemble()` self-test; no MediaPipe). Other flags: `--max_items N` (per set; manifests then get a `.max<N>` suffix so a smoke test cannot overwrite the full ones), `--only {vocab,train,val,test,all}` (default `all`; `sbatch slurm/poses/extract_poses.sh --only train` forwards args), `--workers`, `--min_visibility`, `--overwrite`. Needs a mediapipe version that still ships `mp.solutions.holistic` (e.g. `0.10.14`).
+Run: `sbatch slurm/poses/extract_poses.sh` (conda `env-pose` (separate from `env-slt`: mediapipe 0.10.14 needs numpy<2), CPU only, resumable; log `logs/extract_3d_<jobid>.out`). Local/cluster check: `python -m poses.extract_poses --dry_run` (verifies inputs, split sizes, writes `data/pose_extraction_dry_run.json`, runs a NaN-free `assemble()` self-test; no MediaPipe). Other flags: `--max_items N` (per set; manifests then get a `.max<N>` suffix so a smoke test cannot overwrite the full ones), `--only {vocab,train,val,test,all}` (default `all`; `sbatch slurm/poses/extract_poses.sh --only train` forwards args), `--workers`, `--min_visibility`, `--overwrite`. Needs a mediapipe version that still ships `mp.solutions.holistic` (e.g. `0.10.14`).
 - **Extractor:** `mp.solutions.holistic.Holistic(static_image_mode=False, model_complexity=2)`, state reset between clips.
 - **Layout `(T, 76, 3)` float32:** `[0:11]` pose (nose, L/R ear, L/R shoulder, elbow, wrist, hip), `[11:32]` left hand, `[32:53]` right hand, `[53:76]` face (7 outer lip, 4 inner lip, 6 eyebrow, 6 eye mesh points). Full index table: `data/lsc_upf_poses_3d/keypoint_layout.json`.
 - **Coordinates:** MediaPipe-normalized with x and z multiplied by W/H (isotropic, image-height units). Each hand is translated so its landmark 0 equals the same-side body wrist (hand `z` is wrist-relative in MediaPipe, so this puts it in the arm's depth frame). Canonical hip-centering/shoulder alignment is *not* applied here (stitching stage 1).
@@ -42,7 +42,7 @@ Run: `sbatch slurm/poses/extract_poses.sh` (conda `env-pose` (separate from `env
 - Needs `scipy`, plus `matplotlib` for the GIFs (without it the visuals are skipped).
 - Log: `logs/stitch_eval_<jobid>.out`.
 
-**Check:** `python -m lsc_slt.stitching.evaluate --dry_run [--base_dir . --max_samples 5]`
+**Check:** `python -m stitching.evaluate --dry_run [--base_dir . --max_samples 5]`
 - No T2G model is loaded; the `t2g` source is simulated as the oracle glosses plus one injected OOV token.
 - Missing `.npy` files are replaced by synthetic skeletons, so the check also works locally.
 - Runs numerical self-tests and writes `logs/stitching_eval_report.dry_run.json` plus one `dry_run_*.gif`.
@@ -116,7 +116,7 @@ Run: `sbatch slurm/poses/extract_poses.sh` (conda `env-pose` (separate from `env
   - The oracle token coverage on all 279 val sentences must be **0.926** (172 sentences fully covered).
 
 ### Stitched Train Set: `stitching/generate_train.py` -> `data/lsc_upf_poses_3d/train_stitched/`
-**Run:** `sbatch slurm/stitching/generate_train.sh [--max_items N] [--min_coverage X] [--no-own_clip_fallback] [--overwrite]` (CPU only, `env-slt`, log `logs/stitch_train_<jobid>.out`). **Check:** `python -m lsc_slt.stitching.generate_train --dry_run --base_dir . [--max_items 5]` (synthetic skeletons, writes nothing).
+**Run:** `sbatch slurm/stitching/generate_train.sh [--max_items N] [--min_coverage X] [--no-own_clip_fallback] [--overwrite]` (CPU only, `env-slt`, log `logs/stitch_train_<jobid>.out`). **Check:** `python -m stitching.generate_train --dry_run --base_dir . [--max_items 5]` (synthetic skeletons, writes nothing).
 - Stitches the 2,232 `train` sentences from their ground-truth `lsc` glosses (no T2G) with `interp_butterworth`, reusing `ClipBank`, `select_clips` and `render` (`stitching/clip_bank.py`, `selection.py`, `render.py`). Deterministic.
 - **Anti-leakage:** for sentence `i`, a `BankView` removes every train clip with `source_eaf == file_i` and a time span overlapping `[start_ms_i, end_ms_i]`. In strict mode a lemma left without clips becomes OOV `no_train_clip`; by default it falls back to its own clips (next bullet). Every pick is re-asserted: `split == "train"`, and an own clip only if the lemma has no other. Overlap is used instead of exact equality because a gloss span never equals its sentence span.
 - **Own-clip fallback** (`--own_clip_fallback`, default on; `--no-own_clip_fallback` = strict): a lemma with no train clip outside sentence `i` keeps its own clips. 47.6% of train lemmas (1,069 / 2,247) have a single clip; strict exclusion drops train token coverage to 94.2% and removes 1,153 lemmas from the stitched set entirely. Val/test are unaffected either way. Report the fallback rate with results of this side experiment.

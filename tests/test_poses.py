@@ -2,8 +2,8 @@
 import numpy as np
 from conftest import run_module
 
-from lsc_slt.poses.extract_poses import assemble
-from lsc_slt.poses.keypoints import KEYPOINT_LAYOUT, L_WRIST, N_KP, R_WRIST, SLICES
+from poses.extract_poses import assemble
+from poses.keypoints import KEYPOINT_LAYOUT, L_WRIST, N_KP, R_WRIST, SLICES
 
 
 def test_layout():
@@ -26,12 +26,12 @@ def test_assemble_fills_missing_detections():
 
 
 def test_extract_clips_dry_run(sample_base):
-    out = run_module("lsc_slt.poses.extract_clips", "--dry_run", "--base_dir", ".", "--data_dir",
+    out = run_module("poses.extract_clips", "--dry_run", "--base_dir", ".", "--data_dir",
                      "data/sample_lsc_upf_data", cwd=sample_base)
     assert "2232/279/279" in out
 
 
 def test_extract_poses_dry_run(sample_base):
-    run_module("lsc_slt.poses.extract_poses", "--dry_run", "--base_dir", ".", "--data_dir",
+    run_module("poses.extract_poses", "--dry_run", "--base_dir", ".", "--data_dir",
                "data/sample_lsc_upf_data", cwd=sample_base)
     assert (sample_base / "data/pose_extraction_dry_run.json").exists()

@@ -9,8 +9,8 @@
 
 # One task of the Stage 4 baseline sweep: the array index selects the GRID entry of s2t/sweep.py.
 # Submit through the launcher (skips finished runs, sets the array range / concurrency):
-#      python -m lsc_slt.s2t.sweep submit --concurrency 1
-#      python -m lsc_slt.s2t.sweep submit --only b01,b06 --seed 43        (extra seed replicates)
+#      python -m s2t.sweep submit --concurrency 1
+#      python -m s2t.sweep submit --only b01,b06 --seed 43        (extra seed replicates)
 # or directly:  sbatch --array=0-24%1 slurm/s2t/sweep.sh
 
 # 1. Initialize Conda for the subshell
@@ -22,4 +22,4 @@ export PYTHONNOUSERSITE=1                 # no ~/.local packages shadowing the e
 
 cd /home/usuaris.new/alex.bueno/stitching
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"      # run from the checkout, no pip install needed
-python -u -m lsc_slt.s2t.sweep run --index "$SLURM_ARRAY_TASK_ID" "$@"
+python -u -m s2t.sweep run --index "$SLURM_ARRAY_TASK_ID" "$@"

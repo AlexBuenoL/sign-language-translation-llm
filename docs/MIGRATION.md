@@ -1,9 +1,9 @@
-# Migration: numbered scripts → `lsc_slt` package
+# Migration: numbered scripts → `src/` packages
 
-The code moved from numbered scripts in the repo root to the package `src/lsc_slt/`. Flags, defaults, file names, run
-directories, seeds and training settings are unchanged, apart from [four bug fixes](#bugs-fixed-after-the-refactor).
-Existing checkpoints and interrupted runs load without
-conversion: no saved file refers to a module of this project.
+The code moved from numbered scripts in the repo root to one package per stage in `src/`. Flags, defaults, file names,
+run directories, seeds and training settings are unchanged, apart from
+[four bug fixes](#bugs-fixed-after-the-refactor). Existing checkpoints and interrupted runs load without conversion: no
+saved file refers to a module of this project.
 
 The last version with the old scripts is the git tag `pre-refactor`.
 
@@ -30,7 +30,8 @@ mv 1_raw_glosses.py 2_clean_gloss_mapping.py 3_prepare_dataset.py 4_m2m_training
 `mv` reports any script that was never copied to the cluster; that is harmless.
 If there is a `docs/` folder on the cluster, also remove its four old files (see [Documentation](#documentation)).
 
-**2. Copy the new files** from your computer into the same folder:
+**2. Copy the new files** from your computer into the same folder. If an earlier version of this layout is already
+there, delete its `src/` folder first (it contains `src/lsc_slt/`, which no longer exists):
 
 | Copy | Needed for |
 |---|---|
@@ -60,8 +61,8 @@ reloads the reference two-stage model, decodes the validation set, and writes on
 
 ```bash
 srun -A mt -p mt --gres=gpu:1 --cpus-per-task=4 --mem=40G bash -c '
-  python -m lsc_slt.s2t.train --dry_run --backbone qwen &&
-  python -m lsc_slt.s2t.evaluate --checkpoint models/q07_1.5b_conv_rel_meddialog50k_ft \
+  python -m s2t.train --dry_run --backbone qwen &&
+  python -m s2t.evaluate --checkpoint models/q07_1.5b_conv_rel_meddialog50k_ft \
       --splits val --no_repeat_ngram_size 3 --tag smoke --strict_norm_stats'
 ```
 
@@ -74,7 +75,7 @@ The translation wrapper (`env-vllm`) was only tested with a stand-in for vLLM. B
 ## Running commands
 
 - From the repo root, set `export PYTHONPATH=src` once per shell. The SLURM wrappers set it themselves.
-- Or install the package once per environment: `pip install -e . --no-deps`. Then `python -m lsc_slt...` works from
+- Or install the package once per environment: `pip install -e . --no-deps`. Then `python -m <stage>.<module>` works from
   any folder, and so do the short commands of `pyproject.toml` (`lsc-s2t-train`, `lsc-s2t-eval`, ...). Always use
   `--no-deps` on the cluster, or pip may replace the CUDA 12.8 build of torch.
 - `sbatch` must still be called from the repo root, because the log paths are relative (`./logs/...`).
@@ -83,29 +84,29 @@ The translation wrapper (`env-vllm`) was only tested with a stand-in for vLLM. B
 
 ### Scripts
 
-`python <old>.py` becomes `python -m lsc_slt.<stage>.<module>`, with the same flags.
+`python <old>.py` becomes `python -m <stage>.<module>`, with the same flags.
 
 | Old | New command | Code moved to other modules |
 |---|---|---|
-| `1_raw_glosses.py` | `python -m lsc_slt.glosses.extract_raw` | |
-| `2_clean_gloss_mapping.py` | `python -m lsc_slt.glosses.normalize` | |
-| `3_prepare_dataset.py` | `python -m lsc_slt.t2g.prepare_dataset` | |
-| `4_m2m_training.py` | `python -m lsc_slt.t2g.train_m2m` | `t2g/data.py` |
-| `4_byt5_training.py` | `python -m lsc_slt.t2g.train_byt5` | `t2g/data.py` |
-| `5_check_predictions.py` | `python -m lsc_slt.t2g.check_predictions` | |
-| `6_extract_gloss_clips.py` | `python -m lsc_slt.poses.extract_clips` | |
-| `7_extract_3d_poses.py` | `python -m lsc_slt.poses.extract_poses` | `poses/keypoints.py`, `utils/splits.py` |
-| `utils/visualize_3d_coords.py` | `python -m lsc_slt.poses.visualize` | |
-| `8_stitch_and_eval.py` | `python -m lsc_slt.stitching.evaluate` | `stitching/{config,canonical,clip_bank,selection,render,pipeline,metrics,visuals,self_tests}.py`, `t2g/inference.py` |
-| `8b_generate_stitched_train.py` | `python -m lsc_slt.stitching.generate_train` | |
-| `9_train_s2t.py` | `python -m lsc_slt.s2t.train` | `s2t/{args,loaders,normalization,optim,runtime,metrics,checkpoint,evaluate,dry_run}.py` |
-| `9b_sweep_s2t.py` | `python -m lsc_slt.s2t.sweep` | |
-| `10_eval_s2t.py` | `python -m lsc_slt.s2t.evaluate` | |
-| `10_prepare_meddialog_en.py` | `python -m lsc_slt.synthetic.prepare_sentences` | |
-| `11_translate_meddialog_vllm.py` | `python -m lsc_slt.synthetic.translate` | |
-| `12_generate_meddialog_slt.py` | `python -m lsc_slt.synthetic.generate` | `synthetic/{t2g_cache,dry_run}.py` |
-| `13_summarize_s2t_runs.py` | `python -m lsc_slt.s2t.summarize` | |
-| `19_thesis_report.py` | `python -m lsc_slt.reporting.thesis_report` | `reporting/{runs,stats,output,sections,dry_run}.py` |
+| `1_raw_glosses.py` | `python -m glosses.extract_raw` | |
+| `2_clean_gloss_mapping.py` | `python -m glosses.normalize` | |
+| `3_prepare_dataset.py` | `python -m t2g.prepare_dataset` | |
+| `4_m2m_training.py` | `python -m t2g.train_m2m` | `t2g/data.py` |
+| `4_byt5_training.py` | `python -m t2g.train_byt5` | `t2g/data.py` |
+| `5_check_predictions.py` | `python -m t2g.check_predictions` | |
+| `6_extract_gloss_clips.py` | `python -m poses.extract_clips` | |
+| `7_extract_3d_poses.py` | `python -m poses.extract_poses` | `poses/keypoints.py`, `utils/splits.py` |
+| `utils/visualize_3d_coords.py` | `python -m poses.visualize` | |
+| `8_stitch_and_eval.py` | `python -m stitching.evaluate` | `stitching/{config,canonical,clip_bank,selection,render,pipeline,metrics,visuals,self_tests}.py`, `t2g/inference.py` |
+| `8b_generate_stitched_train.py` | `python -m stitching.generate_train` | |
+| `9_train_s2t.py` | `python -m s2t.train` | `s2t/{args,loaders,normalization,optim,runtime,metrics,checkpoint,evaluate,dry_run}.py` |
+| `9b_sweep_s2t.py` | `python -m s2t.sweep` | |
+| `10_eval_s2t.py` | `python -m s2t.evaluate` | |
+| `10_prepare_meddialog_en.py` | `python -m synthetic.prepare_sentences` | |
+| `11_translate_meddialog_vllm.py` | `python -m synthetic.translate` | |
+| `12_generate_meddialog_slt.py` | `python -m synthetic.generate` | `synthetic/{t2g_cache,dry_run}.py` |
+| `13_summarize_s2t_runs.py` | `python -m s2t.summarize` | |
+| `19_thesis_report.py` | `python -m reporting.thesis_report` | `reporting/{runs,stats,output,sections,dry_run}.py` |
 | `s2t_dataset.py`, `s2t_models.py` | (imported only) | `s2t/data.py`, `s2t/models.py` |
 
 ### SLURM wrappers
