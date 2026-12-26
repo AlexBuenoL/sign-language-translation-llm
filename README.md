@@ -43,7 +43,7 @@ real poses + Catalan text ─────────────── s2t: tra
 | `src/reporting` | Thesis tables, figures and significance tests |
 | `slurm/` | One SLURM wrapper per job, grouped by stage; the record of every experiment that was run |
 | `envs/` | Conda environments |
-| `docs/` | Design and results of each stage; [docs/MIGRATION.md](docs/MIGRATION.md) maps the old script names |
+| `docs/` | Design and results of each stage |
 | `tests/` | `pytest` suite: runs the pipeline's dry runs on CPU |
 
 `data/`, `models/`, `logs/` and `reports/` are not in git. They hold the corpus, checkpoints and outputs, and live
@@ -57,12 +57,6 @@ The three environments cannot be merged: MediaPipe needs numpy < 2, and vLLM pin
 conda env create -f envs/env-slt.yml     # text-to-gloss, stitching, Sign2Text, report
 conda env create -f envs/env-pose.yml    # 3D pose extraction
 conda env create -f envs/env-vllm.yml    # translation with vLLM
-```
-
-There is nothing to install for the package itself. Run commands from the repository root with
-
-```bash
-export PYTHONPATH=src
 ```
 
 (the SLURM wrappers do this themselves), or install it once per environment with `pip install -e . --no-deps`.
