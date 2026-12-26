@@ -1,4 +1,6 @@
 # Stage 6: MedDialog Translation & Synthetic Dataset Pipeline [TODO]
+> Code paths are relative to `src/lsc_slt/`. Run `python -m lsc_slt...` commands from the repo root with
+> `export PYTHONPATH=src` (the `slurm/` wrappers set it) or after `pip install -e .`.
 
 ## Goal
 Translate English medical dialogue sentences (**`OpenMed/MedDialog`**, referred to as "meddialog" in our scripts, files and ids) into Catalan using `BSC-LT/salamandraTA-7b-instruct` (v3), predict LSC glosses with the trained M2M100 T2G model, and stitch 3D pose sequences to create a large-scale synthetic Sign2Text training corpus.
@@ -11,13 +13,13 @@ Translate English medical dialogue sentences (**`OpenMed/MedDialog`**, referred 
 
 Fields: `patient_message`, `doctor_response`, `dialogue_context`. We use `patient_message` and `doctor_response`.
 
-## Step 0: English Sentence Preparation (`10_prepare_meddialog_en.py`, CPU)
-Run on a CPU compute node (e.g. via `srun`; no SLURM wrapper). Needs `datasets` and `nltk` (+ `punkt_tab`) in `env-mt`; both are imported lazily, so `--dry_run` works locally with the stdlib only.
+## Step 0: English Sentence Preparation (`synthetic/prepare_sentences.py`, CPU)
+Run on a CPU compute node (e.g. via `srun`; no SLURM wrapper). Needs `datasets` and `nltk` (+ `punkt_tab`) in `env-slt`; both are imported lazily, so `--dry_run` works locally with the stdlib only.
 ```bash
-cd /home/usuaris.new/alex.bueno/stitching
-python 10_prepare_meddialog_en.py --dry_run          # synthetic rows, asserts, writes nothing
-python 10_prepare_meddialog_en.py --max_rows 1000    # smoke test
-python 10_prepare_meddialog_en.py                    # full train split
+cd /home/usuaris.new/alex.bueno/stitching && export PYTHONPATH=src
+python -m lsc_slt.synthetic.prepare_sentences --dry_run          # synthetic rows, asserts, writes nothing
+python -m lsc_slt.synthetic.prepare_sentences --max_rows 1000    # smoke test
+python -m lsc_slt.synthetic.prepare_sentences                    # full train split
 ```
 1. Load `OpenMed/MedDialog` (`split="train"`), optionally limited with `--max_rows N`.
 2. Extract `patient_message` (`speaker="patient"`) and `doctor_response` (`speaker="doctor"`); `row_idx` is the row index in the train split.
@@ -39,30 +41,30 @@ python 10_prepare_meddialog_en.py                    # full train split
   ]
   ```
   Note the **trailing space after `{sentence}`** and **after `Catalan:`**; do not strip them.
-- **Script:** `11_translate_meddialog_vllm.py` (+ `11_run_translate_meddialog.sh`, SLURM `-p mt --gres=gpu:2`, 40G RAM, `env-mt`, `PYTHONNOUSERSITE=1`). Greedy decoding (`SamplingParams(temperature=0.0, max_tokens=256)`), `vllm.LLM(tensor_parallel_size=2, gpu_memory_utilization=0.90, dtype=auto, max_model_len=1024)`. The ~15.5 GB bf16 weights leave no KV-cache room on one 16 GB GPU, hence tensor parallel 2 (`--dtype float16` on V100/T4, `bfloat16` on Ampere/Ada).
+- **Script:** `synthetic/translate.py` (+ `slurm/synthetic/translate.sh`, SLURM `-p mt --gres=gpu:2`, 40G RAM, `env-vllm`, `PYTHONNOUSERSITE=1`). Greedy decoding (`SamplingParams(temperature=0.0, max_tokens=256)`), `vllm.LLM(tensor_parallel_size=2, gpu_memory_utilization=0.90, dtype=auto, max_model_len=1024)`. The ~15.5 GB bf16 weights leave no KV-cache room on one 16 GB GPU, hence tensor parallel 2 (`--dtype float16` on V100/T4, `bfloat16` on Ampere/Ada).
 - **Sharding & resume:** row `i` of `data/meddialog_en_sentences.jsonl` goes to shard `i % --num_shards`; output `data/meddialog_ca_shard_{shard_id}_of_{num_shards}.jsonl` with `{"id", "row_idx", "speaker", "en", "ca"}` (whitespace/newlines in `ca` collapsed; empty translations kept as `"ca": ""` and filtered downstream). Output is appended and `fsync`'d every `--chunk_size 2048` rows; rerunning the same command skips finished ids and repairs a truncated last line, so timeouts/preemption lose at most one chunk. In a SLURM array job `--shard_id` defaults to `$SLURM_ARRAY_TASK_ID`.
 ```bash
-cd /home/usuaris.new/alex.bueno/stitching
-python 11_translate_meddialog_vllm.py --dry_run                 # prints 5 prompts, no model (works locally)
-sbatch 11_run_translate_meddialog.sh --max_samples 2000        # benchmark: read sent/s from logs/translate_meddialog_*.out
-sbatch --array=0-3 11_run_translate_meddialog.sh --num_shards 4  # full run, 4 parallel 2-GPU jobs
+cd /home/usuaris.new/alex.bueno/stitching && export PYTHONPATH=src
+python -m lsc_slt.synthetic.translate --dry_run                 # prints 5 prompts, no model (works locally)
+sbatch slurm/synthetic/translate.sh --max_samples 2000        # benchmark: read sent/s from logs/translate_meddialog_*.out
+sbatch --array=0-3 slurm/synthetic/translate.sh --num_shards 4  # full run, 4 parallel 2-GPU jobs
 ```
   Throughput is unmeasured: benchmark 2,000 sentences first, and consider subsampling (the T2G + 3D coverage gate will discard many sentences anyway).
 - **Pre-filtering English inputs**: Step 0 already keeps conversational doctor–patient turns of 4–30 words, matching the clinical dialogue register of LSC-UPF (`OTO`, `DER`, `GIN` recordings) and removing boilerplate, URLs and overly long paragraphs.
 
-## Steps 2–3: Filtering, T2G, Stitching & Serialization (`12_generate_meddialog_slt.py`, 1 GPU)
-**Run:** `sbatch 12_run_generate_meddialog_slt.sh [--max_kept 50000]` (SLURM `-p mt --gres=gpu:1`, 40G RAM, 12 h, `env-slt`, `PYTHONNOUSERSITE=1`; log `logs/meddialog_slt_<jobid>.out`). **Check:** `python 12_generate_meddialog_slt.py --dry_run --base_dir .` (works locally).
+## Steps 2–3: Filtering, T2G, Stitching & Serialization (`synthetic/generate.py`, 1 GPU)
+**Run:** `sbatch slurm/synthetic/generate.sh [--max_kept 50000]` (SLURM `-p mt --gres=gpu:1`, 40G RAM, 12 h, `env-slt`, `PYTHONNOUSERSITE=1`; log `logs/meddialog_slt_<jobid>.out`). **Check:** `python -m lsc_slt.synthetic.generate --dry_run --base_dir .` (works locally).
 ```bash
 cd /home/usuaris.new/alex.bueno/stitching
-sbatch 12_run_generate_meddialog_slt.sh --max_kept 2000     # smoke test: T2G sent/s + funnel in the log
-sbatch 12_run_generate_meddialog_slt.sh --max_kept 50000    # first iteration -> data/meddialog_stitched_50k.json
-sbatch 12_run_generate_meddialog_slt.sh                     # everything -> data/meddialog_stitched.json
+sbatch slurm/synthetic/generate.sh --max_kept 2000     # smoke test: T2G sent/s + funnel in the log
+sbatch slurm/synthetic/generate.sh --max_kept 50000    # first iteration -> data/meddialog_stitched_50k.json
+sbatch slurm/synthetic/generate.sh                     # everything -> data/meddialog_stitched.json
 ```
 **Env:** `env-slt` (Python 3.12, torch 2.11.0+cu128, transformers 5.19.0). The node driver supports CUDA up to 12.8, so a CUDA 13 torch cannot use the GPU; the SLURM script stops if no GPU is visible.
 
 1. **Inputs + text filter:**
    - The script reads `data/meddialog_ca_shard_{0,1}_of_2.jsonl` (`--inputs`). A missing shard is an error; a truncated last line is skipped with a warning.
-   - It sorts rows by numeric id, which restores the script 10 order whatever the shard count.
+   - It sorts rows by numeric id, which restores the synthetic/prepare_sentences.py order whatever the shard count.
    - Rows are dropped, in this order and each counted in the funnel:
      - repeated id;
      - empty `ca`;
@@ -73,7 +75,7 @@ sbatch 12_run_generate_meddialog_slt.sh                     # everything -> data
    - With `--max_kept N` the kept rows are spread over all dialogues.
    - A larger N processes a superset of the same rows: a `--max_kept 2` run is asserted to be a prefix of the unlimited one.
    - `--order id` keeps the id order.
-3. **T2G:** `8_stitch_and_eval.T2G` on the best checkpoint of `models/m2m_t2g` (`resolve_t2g_checkpoint`, `--t2g_ckpt`).
+3. **T2G:** `t2g.inference.T2G` on the best checkpoint of `models/m2m_t2g` (`resolve_t2g_checkpoint`, `--t2g_ckpt`).
    - Settings: `src_lang="ca"`, forced BOS `__lsc__`, `--num_beams 4`, `--batch_size 64`, `--max_new_tokens 96`; length-sorted batches.
    - `--dtype auto` loads fp32, decodes 32 sentences, casts to bf16 (Ampere+) or fp16 (V100/T4; fp32 on CPU), decodes them again and logs how many outputs are identical.
    - Rows are processed in chunks of `--chunk_size 4096`. Uncached rows are decoded and appended to `data/meddialog_t2g_cache.jsonl` with an fsync.
@@ -87,7 +89,7 @@ sbatch 12_run_generate_meddialog_slt.sh                     # everything -> data
      - coverage = in-vocabulary tokens / tokens `< --min_coverage 0.85`;
      - it has fewer than `--min_glosses 3` stitched lemmas.
 5. **Stitching:**
-   - The pipeline is `select_clips` + `render(..., "interp_butterworth")` from `8_stitch_and_eval.py`, with the validated defaults of `StitchConfig`.
+   - The pipeline is `select_clips` + `render(..., "interp_butterworth")` from `stitching/selection.py` and `stitching/render.py`, with the validated defaults of `StitchConfig`.
    - Every row gets its own `rng = default_rng([seed, id_number])`, so the result does not depend on the processing order. It drives:
      - the raw variant, sampled in proportion to clip count;
      - the clip, uniform among the 3 nearest;
@@ -102,7 +104,7 @@ sbatch 12_run_generate_meddialog_slt.sh                     # everything -> data
      - At most 10,000 files per folder.
      - Paths are stable across filter settings and runs.
      - An identical existing file is not rewritten, unless `--overwrite`.
-   - The manifest is `data/meddialog_stitched_50k.json` for `--max_kept 50000` (`--manifest` to override). It is a JSON list with one object per line, so `s2t_dataset.load_manifest(expected_split="train")` / `PoseTextDataset` can load it.
+   - The manifest is `data/meddialog_stitched_50k.json` for `--max_kept 50000` (`--manifest` to override). It is a JSON list with one object per line, so `s2t.data.load_manifest(expected_split="train")` / `PoseTextDataset` can load it.
      ```json
      {"id": "meddialog_0001234", "sentence_idx": -1234, "row_idx": 154, "speaker": "doctor", "en": "...", "ca": "...",
       "lsc": "<T2G glosses, uppercase>", "split": "train", "source": "meddialog_t2g_stitched", "mode": "interp_butterworth",
