@@ -24,6 +24,7 @@ Local check:      python -m lsc_slt.stitching.generate_train --dry_run --base_di
 import argparse
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -51,7 +52,7 @@ class BankView:
     else drops out of by_lemma -> OOV 'no_train_clip'.
     """
 
-    def __init__(self, bank, lemmas, exclude, fallback=False):
+    def __init__(self, bank: ClipBank, lemmas: list[str], exclude: Callable[[dict], bool], fallback: bool = False):
         self._bank = bank
         self.by_lemma, self.good_signers, self.any_signers = {}, {}, {}
         self.n_excluded, self.fallback_lemmas = 0, set()
@@ -70,13 +71,14 @@ class BankView:
         return getattr(self._bank, name)
 
 
-def overlaps(clip, meta):
+def overlaps(clip: dict, meta: dict) -> bool:
     """True if the clip was cut from the sentence itself (same eaf, overlapping time span)."""
     return (clip["source_eaf"] == meta["file"]
             and clip["start_ms"] < meta["end_ms"] and clip["end_ms"] > meta["start_ms"])
 
 
-def stitch_train_sentence(meta, bank, fallback=True):
+def stitch_train_sentence(meta: dict, bank: ClipBank,
+                          fallback: bool = True) -> tuple[dict, np.ndarray, np.ndarray, dict]:
     """-> (plan, poses, labels, info) for one train sentence. Own-recording clips are only used for lemmas
     without any other clip (fallback=True), never otherwise."""
     tokens = meta["lsc"].split()
@@ -97,12 +99,12 @@ def stitch_train_sentence(meta, bank, fallback=True):
     return plan, poses, labels, info
 
 
-def source_clip(bank, pick):
+def source_clip(bank: ClipBank, pick: dict) -> dict:
     """Manifest entry of a selected clip."""
     return next(x for x in bank.by_lemma[pick["lemma"]] if x["pose_path"] == pick["pose_path"])
 
 
-def exclusion_selftest(bank, metas, idxs):
+def exclusion_selftest(bank: ClipBank, metas: list[dict], idxs: list[int]) -> bool:
     """The filter must be active: on a sentence that has own-recording clips, the unfiltered selection picks
     at least one of them for some sentence (otherwise the check proves nothing and we say so)."""
     for i in idxs:
@@ -119,7 +121,7 @@ def exclusion_selftest(bank, metas, idxs):
     return False
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--max_items", type=int, default=None,

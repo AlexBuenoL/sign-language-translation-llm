@@ -26,6 +26,7 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 
@@ -62,7 +63,7 @@ KP_COLORS = ([GREEN] * (SLICES["pose"][1] - SLICES["pose"][0]) + [BLUE] * 21 + [
 # --------------------------------------------------------------------------- #
 # Checks
 # --------------------------------------------------------------------------- #
-def check_array(arr, expected_T=None):
+def check_array(arr: np.ndarray, expected_T: int | None = None) -> dict:
     """Shape/dtype/NaN assertions + hand-anchoring check. Returns a dict of stats."""
     assert arr.ndim == 3 and arr.shape[1:] == (N_KP, 3), f"bad shape {arr.shape}"
     assert arr.dtype == np.float32, f"bad dtype {arr.dtype}"
@@ -86,7 +87,7 @@ def _ascii(text, n=70):
     return t[:n]
 
 
-def draw_skeleton(cv2, img, pts):
+def draw_skeleton(cv2: ModuleType, img: np.ndarray, pts: np.ndarray) -> None:
     """pts: (76, 2) pixel coordinates."""
     for a, b, col in EDGES:
         cv2.line(img, tuple(int(v) for v in pts[a]), tuple(int(v) for v in pts[b]), col, 1, cv2.LINE_AA)
@@ -94,13 +95,14 @@ def draw_skeleton(cv2, img, pts):
         cv2.circle(img, tuple(int(v) for v in pts[k]), 2, KP_COLORS[k], -1, cv2.LINE_AA)
 
 
-def sequence_bounds(arr):
+def sequence_bounds(arr: np.ndarray) -> tuple[np.ndarray, float]:
     """Fixed center/span for the whole sequence so the 3D views do not jitter."""
     lo, hi = arr.reshape(-1, 3).min(0), arr.reshape(-1, 3).max(0)
     return (lo + hi) / 2, float((hi - lo).max()) * 1.15 + 1e-6
 
 
-def render_frame(cv2, frame, pts3, bounds, H, lines):
+def render_frame(cv2: ModuleType, frame: np.ndarray | None, pts3: np.ndarray, bounds: tuple[np.ndarray, float], H: int,
+                 lines: list[str]) -> np.ndarray:
     """Compose [video | video+overlay | front | side] at height H. frame may be None (black)."""
     center, span = bounds
     if frame is None:
@@ -128,7 +130,9 @@ def render_frame(cv2, frame, pts3, bounds, H, lines):
     return np.concatenate([base, over, front, side], axis=1)
 
 
-def read_frames(cv2, video, start_frame, count):
+def read_frames(cv2: ModuleType, video: str | Path, start_frame: int | None,
+                count: int | None) -> tuple[list[np.ndarray], float]:
+    """Up to count BGR frames of a video from start_frame on, and its fps ([], 0.0 if it cannot be opened)."""
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         return [], 0.0
@@ -148,7 +152,8 @@ def read_frames(cv2, video, start_frame, count):
 # --------------------------------------------------------------------------- #
 # Item selection
 # --------------------------------------------------------------------------- #
-def select_items(args, base, data_dir):
+def select_items(args: argparse.Namespace, base: Path, data_dir: Path) -> list[dict]:
+    """Seeded random sample of --n vocab clips and / or val sentences from the pose manifests."""
     rng = random.Random(args.seed)
     items = []
     if args.source in ("vocab", "both"):
@@ -170,7 +175,7 @@ def select_items(args, base, data_dir):
     return items
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--data_dir", default=None, help="Default: <base_dir>/data/lsc_upf_data")

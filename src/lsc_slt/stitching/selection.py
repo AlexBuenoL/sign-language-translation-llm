@@ -1,13 +1,19 @@
 """Signer-anchored clip selection: clean gloss tokens -> one train clip per lemma."""
+from __future__ import annotations
+
 from collections import Counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from lsc_slt.glosses.normalize import standardize_gloss
 from lsc_slt.stitching.config import LEVELS
 
+if TYPE_CHECKING:
+    from lsc_slt.stitching.clip_bank import ClipBank
 
-def resolve_tokens(tokens, bank):
+
+def resolve_tokens(tokens: list[str], bank: ClipBank) -> tuple[list[str], list[tuple[str, str]]]:
     """Gloss tokens -> (lemmas, oov). A token is in-vocabulary if it, or its standardize_gloss() form, is a
     clean lemma with at least one train clip. Consecutive duplicate lemmas are collapsed (as in the dataset)."""
     lemmas, oov = [], []
@@ -22,7 +28,7 @@ def resolve_tokens(tokens, bank):
     return lemmas, oov
 
 
-def choose_anchor(lemmas, bank, rng=None):
+def choose_anchor(lemmas: list[str], bank: ClipBank, rng: np.random.Generator | None = None) -> str | None:
     """Signer whose train clips cover most lemmas of the sentence (good clips first, then any clip). Ties ->
     the signer with more train clips, or uniform among the tied signers when rng is given."""
     good, anyc = Counter(), Counter()
@@ -39,7 +45,7 @@ def choose_anchor(lemmas, bank, rng=None):
     return max(tied, key=lambda s: (bank.signer_clips[s], s))
 
 
-def candidate_pool(lemma, anchor, bank):
+def candidate_pool(lemma: str, anchor: str | None, bank: ClipBank) -> tuple[str, list[dict]]:
     """First non-empty pool of the cascade good+anchor -> good -> anchor -> any (always train-only)."""
     clips = bank.by_lemma[lemma]
     tests = (lambda c: c["good"] and c["signer"] == anchor, lambda c: c["good"],
@@ -51,7 +57,8 @@ def candidate_pool(lemma, anchor, bank):
     raise AssertionError(f"lemma {lemma!r} has no train clips")   # unreachable: by_lemma keys have clips
 
 
-def select_clips(tokens, bank, rng=None, top_k=3, anchor=None):
+def select_clips(tokens: list[str], bank: ClipBank, rng: np.random.Generator | None = None, top_k: int = 3,
+                 anchor: str | None = None) -> dict:
     """Signer-anchored, leak-free clip selection (one plan shared by all render modes).
 
     Per in-vocabulary lemma: candidate pool (cascade above; "good" includes the variant preference of
@@ -100,6 +107,6 @@ def select_clips(tokens, bank, rng=None, top_k=3, anchor=None):
             "anchor_signer": anchor, "clips": picks, "_feats": feats}
 
 
-def public(plan):
+def public(plan: dict) -> dict:
     """JSON-safe view of a selection plan (drops the cached arrays)."""
     return {k: v for k, v in plan.items() if not k.startswith("_")}

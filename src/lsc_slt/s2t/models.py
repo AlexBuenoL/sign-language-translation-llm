@@ -23,14 +23,21 @@ Checkpoint layout (save_s2t / load_s2t):  pose_encoder.pt, s2t_config.json, toke
 load_init_weights(): pose encoder + LoRA adapter (qwen) | full backbone (byt5) of a checkpoint -> a freshly built
   model (Stage-2 fine-tuning; the optimizer / scheduler are not part of a checkpoint and always start fresh).
 """
+from __future__ import annotations
+
 import json
 import logging
-import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+if TYPE_CHECKING:
+    import numpy as np
+    from peft import PeftModel
+    from transformers import PreTrainedTokenizerBase
 
 FEAT_DIM = 228
 PROMPTS = {
@@ -57,7 +64,8 @@ class FeatureNormMixin:
             self.register_buffer("feat_std", torch.ones(in_dim))
 
     @torch.no_grad()
-    def set_feature_stats(self, mean, std):
+    def set_feature_stats(self, mean: np.ndarray | torch.Tensor, std: np.ndarray | torch.Tensor) -> None:
+        """Store the training-set mean / std in the encoder's buffers."""
         assert self.standardize, "pose encoder was built with standardize=False"
         mean = torch.as_tensor(mean, dtype=torch.float32)
         std = torch.as_tensor(std, dtype=torch.float32)
@@ -74,7 +82,9 @@ class FeatureNormMixin:
 
 
 class LinearPoseEncoder(FeatureNormMixin, nn.Module):
-    def __init__(self, d_model, in_dim=FEAT_DIM, frame_stride=2, dropout=0.1, standardize=False):
+    """Every frame_stride-th frame -> Linear + LayerNorm (Zhang et al. 2024)."""
+    def __init__(self, d_model: int, in_dim: int = FEAT_DIM, frame_stride: int = 2, dropout: float = 0.1,
+                 standardize: bool = False):
         super().__init__()
         self.config = {"type": "linear", "d_model": d_model, "in_dim": in_dim,
                        "frame_stride": frame_stride, "dropout": dropout, "standardize": bool(standardize)}
@@ -85,10 +95,12 @@ class LinearPoseEncoder(FeatureNormMixin, nn.Module):
         self.drop = nn.Dropout(dropout)
 
     @staticmethod
-    def out_lengths(lengths, frame_stride):
+    def out_lengths(lengths: torch.Tensor, frame_stride: int) -> torch.Tensor:
+        """Valid output length of each sequence."""
         return (lengths + frame_stride - 1) // frame_stride            # x[::s] keeps ceil(n / s) frames
 
-    def forward(self, x, mask):
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """(B, T, in_dim) + mask -> (B, T', d_model) + mask; padded outputs are 0."""
         x = self._normalize(x, mask)
         if self.frame_stride > 1:
             x, mask = x[:, ::self.frame_stride], mask[:, ::self.frame_stride]   # padding is at the end
@@ -97,7 +109,9 @@ class LinearPoseEncoder(FeatureNormMixin, nn.Module):
 
 
 class Conv1dMLPPoseEncoder(FeatureNormMixin, nn.Module):
-    def __init__(self, d_model, in_dim=FEAT_DIM, dropout=0.1, kernel_size=5, standardize=False):
+    """Two strided convolutions (4x shorter) + LayerNorm + MLP."""
+    def __init__(self, d_model: int, in_dim: int = FEAT_DIM, dropout: float = 0.1, kernel_size: int = 5,
+                 standardize: bool = False):
         super().__init__()
         self.config = {"type": "conv1d_mlp", "d_model": d_model, "in_dim": in_dim, "dropout": dropout,
                        "kernel_size": kernel_size, "standardize": bool(standardize)}
@@ -111,7 +125,8 @@ class Conv1dMLPPoseEncoder(FeatureNormMixin, nn.Module):
         self.drop = nn.Dropout(dropout)
 
     @staticmethod
-    def out_lengths(lengths, n_convs=2):
+    def out_lengths(lengths: torch.Tensor, n_convs: int = 2) -> torch.Tensor:
+        """Valid output length of each sequence after n_convs strided convolutions."""
         for _ in range(n_convs):                     # k=5, s=2, p=2: L_out = floor((L - 1) / 2) + 1 = ceil(L / 2)
             lengths = (lengths + 1) // 2
         return lengths
@@ -120,7 +135,8 @@ class Conv1dMLPPoseEncoder(FeatureNormMixin, nn.Module):
     def _mask(lengths, T):
         return torch.arange(T, device=lengths.device)[None, :] < lengths[:, None]
 
-    def forward(self, x, mask):
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """(B, T, in_dim) + mask -> (B, T', d_model) + mask; padding never leaks into valid frames."""
         x = self._normalize(x, mask)
         lengths = mask.sum(1)
         h = x.masked_fill(~mask.unsqueeze(-1), 0.0).transpose(1, 2)           # (B, 228, T), padding = 0
@@ -135,7 +151,8 @@ class Conv1dMLPPoseEncoder(FeatureNormMixin, nn.Module):
         return h * m2.unsqueeze(-1).to(h.dtype), m2
 
 
-def build_pose_encoder(cfg):
+def build_pose_encoder(cfg: dict) -> LinearPoseEncoder | Conv1dMLPPoseEncoder:
+    """Pose encoder from its config dict ('type' + constructor arguments)."""
     cfg = dict(cfg)
     kind = cfg.pop("type")
     if kind == "linear":
@@ -145,7 +162,8 @@ def build_pose_encoder(cfg):
     raise ValueError(f"unknown pose encoder {kind!r}")
 
 
-def pose_out_lengths(cfg, lengths):
+def pose_out_lengths(cfg: dict, lengths: torch.Tensor) -> torch.Tensor:
+    """Valid output lengths of the encoder described by cfg."""
     if cfg["type"] == "linear":
         return LinearPoseEncoder.out_lengths(lengths, max(1, int(cfg["frame_stride"])))
     return Conv1dMLPPoseEncoder.out_lengths(lengths)
@@ -155,25 +173,31 @@ def pose_out_lengths(cfg, lengths):
 # S2T wrappers
 # --------------------------------------------------------------------------- #
 class S2TBase(nn.Module):
+    """Pose encoder + language-model backbone; subclasses define how pose, prompt and target are combined."""
     kind = None
 
-    def __init__(self, backbone, tokenizer, pose_encoder, prompt, max_target_length):
+    def __init__(self, backbone: nn.Module, tokenizer: PreTrainedTokenizerBase, pose_encoder: nn.Module, prompt: str,
+                 max_target_length: int):
         super().__init__()
         self.backbone, self.tokenizer, self.pose_encoder = backbone, tokenizer, pose_encoder
         self.prompt, self.max_target_length = prompt, int(max_target_length)
 
     @property
-    def device(self):
+    def device(self) -> torch.device:
+        """Device of the model's parameters."""
         return next(self.pose_encoder.parameters()).device
 
-    def embed(self, ids):
+    def embed(self, ids: torch.Tensor) -> torch.Tensor:
+        """Token embeddings of the backbone."""
         return self.backbone.get_input_embeddings()(ids)
 
     @property
-    def embed_dtype(self):
+    def embed_dtype(self) -> torch.dtype:
+        """Dtype of the backbone's token embeddings."""
         return self.backbone.get_input_embeddings().weight.dtype
 
-    def param_groups(self, lr_pose, lr_backbone, weight_decay):
+    def param_groups(self, lr_pose: float, lr_backbone: float, weight_decay: float) -> list[dict]:
+        """Optimizer groups: pose encoder / trainable backbone weights x with / without weight decay (norms, biases)."""
         groups = []
         for module, lr in ((self.pose_encoder, lr_pose), (self.backbone, lr_backbone)):
             decay, no_decay = [], []
@@ -186,6 +210,7 @@ class S2TBase(nn.Module):
 
 
 class ByT5S2T(S2TBase):
+    """ByT5 encoder-decoder: the encoder reads [prompt | pose] embeddings."""
     kind = "byt5"
 
     def __init__(self, *a, **kw):
@@ -193,7 +218,9 @@ class ByT5S2T(S2TBase):
         ids = self.tokenizer(self.prompt, add_special_tokens=False).input_ids
         self.register_buffer("prompt_ids", torch.tensor(ids, dtype=torch.long), persistent=False)
 
-    def encoder_inputs(self, poses, pose_attention_mask):
+    def encoder_inputs(self, poses: torch.Tensor,
+                       pose_attention_mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """[prompt | pose] encoder embeddings and their attention mask."""
         B = poses.size(0)
         prompt = self.embed(self.prompt_ids).unsqueeze(0).expand(B, -1, -1)
         h, m = self.pose_encoder(poses, pose_attention_mask)
@@ -201,21 +228,26 @@ class ByT5S2T(S2TBase):
         am = torch.cat([torch.ones(B, prompt.size(1), dtype=torch.long, device=x.device), m.long()], dim=1)
         return x, am
 
-    def tokenize_targets(self, texts):
+    def tokenize_targets(self, texts: list[str]) -> torch.Tensor:
+        """Target bytes + </s>, padding = -100."""
         enc = self.tokenizer(list(texts), max_length=self.max_target_length, truncation=True, padding=True,
                              return_tensors="pt")             # ByT5 appends </s> inside max_length
         labels = enc.input_ids.to(self.device)
         return labels.masked_fill(enc.attention_mask.to(self.device) == 0, -100)
 
-    def forward(self, poses, pose_attention_mask, texts):
+    def forward(self, poses: torch.Tensor, pose_attention_mask: torch.Tensor,
+                texts: list[str]) -> tuple[torch.Tensor, dict]:
+        """Teacher-forced loss and a dict with logits, labels and the attention mask."""
         x, am = self.encoder_inputs(poses, pose_attention_mask)
         labels = self.tokenize_targets(texts)
         out = self.backbone(inputs_embeds=x, attention_mask=am, labels=labels)
         return out.loss, {"logits": out.logits, "labels": labels, "attention_mask": am}
 
     @torch.no_grad()
-    def generate(self, poses, pose_attention_mask, num_beams=1, max_new_tokens=None, no_repeat_ngram_size=0,
-                 repetition_penalty=1.0, return_ids=False):
+    def generate(self, poses: torch.Tensor, pose_attention_mask: torch.Tensor, num_beams: int = 1,
+                 max_new_tokens: int | None = None, no_repeat_ngram_size: int = 0, repetition_penalty: float = 1.0,
+                 return_ids: bool = False) -> list[str] | tuple[list[str], torch.Tensor]:
+        """Beam / greedy decoding (repetition controls off by default) -> texts, with return_ids also the token ids."""
         x, am = self.encoder_inputs(poses, pose_attention_mask)
         ids = self.backbone.generate(inputs_embeds=x, attention_mask=am, num_beams=num_beams, do_sample=False,
                                      max_new_tokens=max_new_tokens or self.max_target_length,
@@ -224,7 +256,7 @@ class ByT5S2T(S2TBase):
         return (texts, ids) if return_ids else texts
 
 
-def split_chat_prompt(tokenizer, prompt):
+def split_chat_prompt(tokenizer: PreTrainedTokenizerBase, prompt: str) -> tuple[str, str]:
     """Chat-formatted text before / after the pose block, e.g. for Qwen2.5-Instruct:
     '<|im_start|>system\\n...<|im_end|>\\n<|im_start|>user\\n{prompt}'  |  '<|im_end|>\\n<|im_start|>assistant\\n'."""
     if getattr(tokenizer, "chat_template", None):
@@ -236,6 +268,7 @@ def split_chat_prompt(tokenizer, prompt):
 
 
 class QwenS2T(S2TBase):
+    """Decoder-only Qwen + LoRA: [chat prompt | pose | chat suffix | target] embeddings."""
     kind = "qwen"
 
     def __init__(self, *a, **kw):
@@ -248,7 +281,7 @@ class QwenS2T(S2TBase):
         assert self.eos_id is not None, "tokenizer has no eos token"
         self.pad_id = self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None else self.eos_id
 
-    def context_embeds(self, poses, pose_attention_mask):
+    def context_embeds(self, poses: torch.Tensor, pose_attention_mask: torch.Tensor) -> list[torch.Tensor]:
         """Per sample: [prefix | valid pose frames | suffix] embeddings (variable length)."""
         h, m = self.pose_encoder(poses, pose_attention_mask)
         dtype = self.embed_dtype
@@ -256,7 +289,8 @@ class QwenS2T(S2TBase):
         lens = m.sum(1).tolist()
         return [torch.cat([pre, h[i, :n].to(dtype), suf], dim=0) for i, n in enumerate(lens)]
 
-    def tokenize_targets(self, texts):
+    def tokenize_targets(self, texts: list[str]) -> list[list[int]]:
+        """Target token ids + end-of-turn token of every text."""
         out = []
         for t in texts:
             ids = self.tokenizer(t, add_special_tokens=False, truncation=True,
@@ -264,7 +298,9 @@ class QwenS2T(S2TBase):
             out.append(ids + [self.eos_id])          # eos always kept: the model must learn to stop
         return out
 
-    def forward(self, poses, pose_attention_mask, texts):
+    def forward(self, poses: torch.Tensor, pose_attention_mask: torch.Tensor,
+                texts: list[str]) -> tuple[torch.Tensor, dict]:
+        """Teacher-forced loss on the target tokens only, and a dict with logits, labels and context lengths."""
         ctx = self.context_embeds(poses, pose_attention_mask)
         tgts = self.tokenize_targets(texts)
         B, d, dev = len(ctx), ctx[0].size(-1), self.device
@@ -286,8 +322,9 @@ class QwenS2T(S2TBase):
                           "target_ids": tgts}
 
     @torch.no_grad()
-    def generate(self, poses, pose_attention_mask, num_beams=1, max_new_tokens=None, no_repeat_ngram_size=0,
-                 repetition_penalty=1.0, return_ids=False):
+    def generate(self, poses: torch.Tensor, pose_attention_mask: torch.Tensor, num_beams: int = 1,
+                 max_new_tokens: int | None = None, no_repeat_ngram_size: int = 0, repetition_penalty: float = 1.0,
+                 return_ids: bool = False) -> list[str] | tuple[list[str], torch.Tensor]:
         """Beam / greedy decoding. Repetition controls (off by default = the original decoding) apply to the
         generated tokens only (with inputs_embeds there are no prompt ids):
           no_repeat_ngram_size N  : no token N-gram may occur twice in an output (stops 'sí, sí, sí, ...' loops)
@@ -315,7 +352,7 @@ class QwenS2T(S2TBase):
 # --------------------------------------------------------------------------- #
 # Construction / checkpointing
 # --------------------------------------------------------------------------- #
-def make_tiny_checkpoint(kind, tokenizer_name, out_dir):
+def make_tiny_checkpoint(kind: str, tokenizer_name: str, out_dir: str | Path) -> str:
     """Write a randomly initialised 2-layer model of the real class + the real tokenizer to out_dir, so that a
     dry run exercises the normal from_pretrained / LoRA / save / reload path without downloading weights."""
     tokenizer = load_tokenizer(kind, tokenizer_name)
@@ -345,7 +382,8 @@ def _dtype_kwarg(dtype):
     return {"dtype": dtype} if (major, minor) >= (4, 56) else {"torch_dtype": dtype}
 
 
-def load_tokenizer(kind, name):
+def load_tokenizer(kind: str, name: str) -> PreTrainedTokenizerBase:
+    """Tokenizer of the backbone (the ByT5 one can be built without network)."""
     from transformers import AutoTokenizer
     try:
         return AutoTokenizer.from_pretrained(name)
@@ -356,7 +394,8 @@ def load_tokenizer(kind, name):
         raise
 
 
-def apply_lora(backbone, lora_cfg):
+def apply_lora(backbone: nn.Module, lora_cfg: dict) -> PeftModel:
+    """Freeze the backbone and add LoRA adapters."""
     from peft import LoraConfig, get_peft_model
     for p in backbone.parameters():
         p.requires_grad_(False)
@@ -365,8 +404,9 @@ def apply_lora(backbone, lora_cfg):
     return get_peft_model(backbone, cfg)     # adapters are created in float32 (peft autocast_adapter_dtype)
 
 
-def build_s2t(kind, model_name, pose_cfg, max_target_length, lora_cfg=None, backbone_dtype=torch.float32,
-              gradient_checkpointing=False, prompt=None):
+def build_s2t(kind: str, model_name: str, pose_cfg: dict, max_target_length: int, lora_cfg: dict | None = None,
+              backbone_dtype: torch.dtype = torch.float32, gradient_checkpointing: bool = False,
+              prompt: str | None = None) -> S2TBase:
     """pose_cfg: {'type', 'frame_stride', 'dropout', 'standardize'} (d_model is filled in from the backbone).
     With standardize, call model.pose_encoder.set_feature_stats(mean, std) before training."""
     tokenizer = load_tokenizer(kind, model_name)
@@ -391,7 +431,7 @@ def build_s2t(kind, model_name, pose_cfg, max_target_length, lora_cfg=None, back
     return cls(backbone, tokenizer, pose_encoder, prompt or PROMPTS[kind], max_target_length)
 
 
-def save_s2t(model, out_dir, meta):
+def save_s2t(model: S2TBase, out_dir: str | Path, meta: dict) -> None:
     """meta must hold base_model (HF id or path) and lora settings; written to s2t_config.json with the model setup."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -407,7 +447,9 @@ def save_s2t(model, out_dir, meta):
     (out / "s2t_config.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def load_s2t(out_dir, backbone_dtype=torch.float32, device="cpu"):
+def load_s2t(out_dir: str | Path, backbone_dtype: torch.dtype = torch.float32,
+             device: str | torch.device = "cpu") -> tuple[S2TBase, dict]:
+    """Rebuild the model of a save_s2t() directory in eval mode -> (model, s2t_config)."""
     out = Path(out_dir)
     cfg = json.loads((out / "s2t_config.json").read_text(encoding="utf-8"))
     from transformers import AutoTokenizer
@@ -433,14 +475,16 @@ def load_s2t(out_dir, backbone_dtype=torch.float32, device="cpu"):
 # --------------------------------------------------------------------------- #
 # Standardization statistics (norm_stats.pt) and Stage-2 initialisation
 # --------------------------------------------------------------------------- #
-def save_norm_stats(out_dir, mean, std, info):
+def save_norm_stats(out_dir: str | Path, mean: np.ndarray | torch.Tensor, std: np.ndarray | torch.Tensor,
+                    info: dict) -> None:
+    """Write <out_dir>/norm_stats.pt."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"mean": torch.as_tensor(mean, dtype=torch.float32).cpu(),
                 "std": torch.as_tensor(std, dtype=torch.float32).cpu(), "info": dict(info)}, out / NORM_STATS)
 
 
-def load_norm_stats(ckpt_dir, fallback_to_encoder=False):
+def load_norm_stats(ckpt_dir: str | Path, fallback_to_encoder: bool = False) -> tuple[torch.Tensor, torch.Tensor, dict]:
     """-> (mean, std, info) float32 tensors from <ckpt_dir>/norm_stats.pt. Checkpoints written before norm_stats.pt
     existed (e.g. the sweep runs) keep the same numbers only as pose_encoder.pt buffers: with
     fallback_to_encoder they are read from there (info['source'] says so)."""
@@ -458,7 +502,8 @@ def load_norm_stats(ckpt_dir, fallback_to_encoder=False):
     return sd["feat_mean"].float(), sd["feat_std"].float(), {"source": "pose_encoder.pt buffers", "file": str(ck)}
 
 
-def apply_checkpoint_norm_stats(model, ckpt_dir, fallback_to_encoder=True, atol=1e-6):
+def apply_checkpoint_norm_stats(model: S2TBase, ckpt_dir: str | Path, fallback_to_encoder: bool = True,
+                                atol: float = 1e-6) -> dict:
     """Evaluation of a standardized checkpoint: load <ckpt_dir>/norm_stats.pt, check it against the pose encoder's
     stored buffers (they must agree: a mismatch means the checkpoint directory was mixed up) and apply it."""
     pe = model.pose_encoder
@@ -477,7 +522,7 @@ def _cmp_cfg(cfg):
     return {k: v for k, v in cfg.items() if k != "dropout"}      # dropout may change between stages
 
 
-def load_init_weights(model, ckpt_dir):
+def load_init_weights(model: S2TBase, ckpt_dir: str | Path) -> dict:
     """Copy a save_s2t() checkpoint's trained weights into a freshly built model of the same architecture:
     pose encoder (incl. its standardization buffers; strict) + LoRA adapter (qwen) | full backbone (byt5).
     Every copied tensor is compared with its source afterwards. -> summary dict."""

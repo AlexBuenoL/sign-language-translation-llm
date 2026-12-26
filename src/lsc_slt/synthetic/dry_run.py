@@ -1,9 +1,12 @@
 """Dry run of synthetic/generate.py: built-in rows, a dummy T2G and real stitching in a temporary directory."""
+from __future__ import annotations
+
 import argparse
 import json
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -19,6 +22,9 @@ from lsc_slt.synthetic.generate import (
     shard_rel_path,
     text_filter,
 )
+
+if TYPE_CHECKING:
+    from lsc_slt.stitching.clip_bank import ClipBank
 
 DRY_ROWS = [   # 6 valid sentences + 4 edge cases; ids span pose shards 000 and 001
     ("meddialog_0000003", "doctor", "I recommend taking paracetamol every eight hours.",
@@ -48,7 +54,7 @@ class DummyT2G:
     (coverage <= 0.75), 'few' rows only 2 lemmas."""
     dtype_name = "dry_run"
 
-    def __init__(self, bank, seed):
+    def __init__(self, bank: ClipBank, seed: int):
         self.vocab = sorted(l for l, cs in bank.by_lemma.items()
                             if l in bank.clean_to_raw and min(c["num_frames"] for c in cs) >= 8)
         assert len(self.vocab) >= 10, "too few lemmas for the dry run"
@@ -68,7 +74,8 @@ class DummyT2G:
         return out
 
 
-def selftest_anchor(bank):
+def selftest_anchor(bank: ClipBank) -> None:
+    """sample_anchor(): slack 1 is the best-signer rule, slack 0 reaches every signer."""
     lemmas = sorted(bank.by_lemma)[:6]
     for s in range(5):
         a, b = np.random.default_rng(s), np.random.default_rng(s)
@@ -81,7 +88,8 @@ def selftest_anchor(bank):
     print(f"Anchor self-test OK (slack 1 == choose_anchor; slack 0 reaches all {len(cov)} signers)")
 
 
-def dry_run(args):
+def dry_run(args: argparse.Namespace) -> None:
+    """Three runs in a temporary directory: fresh, resumed from a truncated cache, and cut by --max_kept."""
     base = Path(args.base_dir)
     cfg = StitchConfig()
     print("DRY RUN: built-in rows, dummy T2G, real interp_butterworth stitching with synthetic skeletons for "

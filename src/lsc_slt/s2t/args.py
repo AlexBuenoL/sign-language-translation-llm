@@ -60,7 +60,8 @@ BACKBONE_DEFAULTS = {
 }
 
 
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Training options with the backbone defaults filled in and inconsistent combinations rejected."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--backbone", choices=["byt5", "qwen"], default="qwen")
@@ -202,11 +203,13 @@ def parse_args(argv=None):
     return args
 
 
-def pose_cfg(args, pose_encoder=None, standardize=None):
+def pose_cfg(args: argparse.Namespace, pose_encoder: str | None = None, standardize: bool | None = None) -> dict:
+    """Pose-encoder settings for build_s2t (the dry run overrides the encoder type and standardization)."""
     return {"type": pose_encoder or args.pose_encoder, "frame_stride": args.frame_stride, "dropout": args.dropout,
             "standardize": args.standardize if standardize is None else standardize}
 
 
-def lora_cfg(args):
+def lora_cfg(args: argparse.Namespace) -> dict:
+    """LoRA settings for build_s2t (rank, alpha, dropout, target modules)."""
     return {"r": args.lora_r, "alpha": args.lora_alpha, "dropout": args.lora_dropout,
             "target_modules": sm.LORA_TARGETS}

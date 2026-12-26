@@ -5,7 +5,7 @@ from pathlib import Path
 from lsc_slt.utils.io import load_json
 
 
-def resolve_t2g_checkpoint(base):
+def resolve_t2g_checkpoint(base: str | Path) -> tuple[Path, float | None]:
     """Best M2M100 T2G checkpoint: models/m2m_t2g itself if it holds a saved model, else the
     best_model_checkpoint of trainer_state.json in the latest checkpoint-*, else the latest checkpoint."""
     root = Path(base) / "models" / "m2m_t2g"
@@ -31,7 +31,7 @@ def resolve_t2g_checkpoint(base):
     return ckpts[-1], None
 
 
-def to_gloss_tokens(decoded):
+def to_gloss_tokens(decoded: str) -> list[str]:
     """Decoded T2G string -> uppercase clean gloss tokens, consecutive duplicates collapsed."""
     toks = decoded.upper().split()
     return [t for k, t in enumerate(toks) if k == 0 or t != toks[k - 1]]
@@ -41,7 +41,8 @@ class T2G:
     """Catalan text -> clean LSC glosses with the fine-tuned M2M100 of t2g/train_m2m.py
     (src_lang 'ca', forced BOS '__lsc__', lowercased targets -> uppercased by to_gloss_tokens)."""
 
-    def __init__(self, ckpt, device=None, num_beams=5, batch_size=16, max_new_tokens=128):
+    def __init__(self, ckpt: str | Path, device: str | None = None, num_beams: int = 5, batch_size: int = 16,
+                 max_new_tokens: int = 128):
         import torch
         from transformers import M2M100ForConditionalGeneration, M2M100Tokenizer
         self.torch, self.ckpt = torch, str(ckpt)
@@ -56,7 +57,7 @@ class T2G:
         self.num_beams, self.batch_size, self.max_new_tokens = num_beams, batch_size, max_new_tokens
         print(f"T2G: {self.ckpt} on {self.device} (num_beams={num_beams})")
 
-    def translate(self, texts):
+    def translate(self, texts: list[str]) -> list[str]:
         """Raw decoded (lowercase) gloss strings."""
         out = []
         for i in range(0, len(texts), self.batch_size):

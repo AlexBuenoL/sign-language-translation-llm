@@ -17,6 +17,7 @@ LEVELS = ("good+anchor", "good", "anchor", "any")          # candidate-pool fall
 
 @dataclass
 class StitchConfig:
+    """Settings of the rest-frame trim, the transition bridges and the low-pass filter."""
     fps: float = 25.0           # every LSC-UPF clip / sentence is 25 fps (asserted when the bank is built)
     alpha_crop: float = 0.05    # Walsh et al. rest-frame crop: fraction of dominant-wrist travel trimmed per edge
     bridge: str = "cubic"       # transition shape: "cubic" (Hermite, velocity-continuous) or "linear"

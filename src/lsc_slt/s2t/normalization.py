@@ -1,5 +1,7 @@
 """--standardize: training-set feature statistics, stored in the pose encoder's buffers and in norm_stats.pt."""
+import argparse
 import logging
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -12,14 +14,16 @@ logger = logging.getLogger("s2t")
 FEATURE_BLOCKS = {"pose": slice(0, 33), "left_hand": slice(33, 96), "right_hand": slice(96, 159), "face": slice(159, 228)}
 
 
-def log_std_summary(std, what):
+def log_std_summary(std: np.ndarray | torch.Tensor, what: str) -> None:
+    """Log min / median / max of the standard deviations per keypoint block."""
     std = np.asarray(std)
     summary = ", ".join(f"{k} {std[sl].min():.3f}/{np.median(std[sl]):.3f}/{std[sl].max():.3f}"
                         for k, sl in FEATURE_BLOCKS.items())
     logger.info(f"standardization stats {what}; std min/median/max per block: {summary}")
 
 
-def apply_feature_stats(model, ds, max_sequences=None, seed=42):
+def apply_feature_stats(model: sm.S2TBase, ds: sd.PoseTextDataset, max_sequences: int | None = None,
+                        seed: int = 42) -> tuple[np.ndarray, np.ndarray, dict]:
     """Training-set mean/std (streaming, <= max_sequences sampled positions) -> pose encoder buffers."""
     mean, std, info = sd.feature_stats(ds, max_sequences=max_sequences or None, seed=seed)
     model.pose_encoder.set_feature_stats(mean, std)
@@ -28,7 +32,7 @@ def apply_feature_stats(model, ds, max_sequences=None, seed=42):
     return mean, std, info
 
 
-def setup_standardization(args, model, train_ds, out):
+def setup_standardization(args: argparse.Namespace, model: sm.S2TBase, train_ds: sd.PoseTextDataset, out: Path) -> dict:
     """--standardize: Stage 1 / single stage computes the stats on its own training data; Stage 2 (--init_from)
     reuses <init_from>/norm_stats.pt (the scaling the pre-trained pose encoder expects). Either way the stats are
     written to <out>/norm_stats.pt and equal the pose encoder's buffers."""

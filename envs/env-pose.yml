@@ -1,0 +1,13 @@
+# MediaPipe Holistic pose extraction (slurm/poses/extract_poses.sh), CPU only. Kept separate because
+# mediapipe 0.10.14 needs numpy < 2. The code needs a version that still has mp.solutions.holistic.
+name: env-pose
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - mediapipe==0.10.14
+      - numpy<2
+      - opencv-python
+      - scikit-learn

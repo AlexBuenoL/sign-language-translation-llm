@@ -15,14 +15,21 @@ trivial fallback splitter, asserts the invariants and writes nothing).
     python -m lsc_slt.synthetic.prepare_sentences --max_rows 1000
     python -m lsc_slt.synthetic.prepare_sentences
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import random
 import re
 from collections import Counter
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING
 
 from lsc_slt.utils.paths import BASE_DIR
+
+if TYPE_CHECKING:
+    from datasets import Dataset
 
 HF_DATASET = "OpenMed/MedDialog"
 FIELDS = (("patient_message", "patient"), ("doctor_response", "doctor"))
@@ -58,7 +65,8 @@ DROP_RES = [re.compile(p, re.I) for p in (
 )]
 
 
-def clean_text(text):
+def clean_text(text: str) -> str:
+    """Remove URLs, e-mail addresses, bullets and forum boilerplate; repair missing spaces."""
     text = URL_RE.sub(" ", text)
     text = EMAIL_RE.sub(" ", text)
     text = text.replace("\r", "\n")
@@ -74,22 +82,25 @@ def clean_text(text):
     return re.sub(r"\s+", " ", text).strip(" ,;:-")
 
 
-def norm_key(s):
+def norm_key(s: str) -> str:
+    """Dedup key: lowercase letters, digits and single spaces."""
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", "", s.lower())).strip()
 
 
-def percentile(sorted_vals, q):
+def percentile(sorted_vals: list[int], q: float) -> int:
+    """Nearest-rank percentile of a sorted list (0 if empty)."""
     if not sorted_vals:
         return 0
     return sorted_vals[min(len(sorted_vals) - 1, max(0, int(round(q / 100 * len(sorted_vals) + 0.5)) - 1))]
 
 
-def regex_split(text):
+def regex_split(text: str) -> list[str]:
     """Stdlib fallback used ONLY by --dry_run (real runs use nltk sent_tokenize)."""
     return re.split(r"(?<=[.!?])\s+", text)
 
 
-def get_nltk_splitter():
+def get_nltk_splitter() -> Callable[[str], list[str]]:
+    """English nltk sentence splitter; exits if nltk or punkt_tab is missing."""
     try:
         from nltk.tokenize import sent_tokenize
         sent_tokenize("Test one. Test two.")  # fails fast if punkt_tab is missing
@@ -99,7 +110,8 @@ def get_nltk_splitter():
     return lambda t: sent_tokenize(t, language="english")
 
 
-def load_rows(max_rows):
+def load_rows(max_rows: int | None) -> Dataset:
+    """The MedDialog train split (first max_rows rows)."""
     from datasets import load_dataset
     ds = load_dataset(HF_DATASET, split="train")  # never 'validation'
     if max_rows is not None:
@@ -108,7 +120,8 @@ def load_rows(max_rows):
     return ds
 
 
-def extract(rows, splitter, min_words, max_words):
+def extract(rows: Iterable[dict], splitter: Callable[[str], list[str]], min_words: int,
+            max_words: int) -> tuple[list[dict], Counter]:
     """rows: iterable of dicts. Returns (records, stats Counter)."""
     stats, seen, records = Counter(), set(), []
     for row_idx, row in enumerate(rows):
@@ -146,7 +159,8 @@ def extract(rows, splitter, min_words, max_words):
     return records, stats
 
 
-def report(records, stats):
+def report(records: list[dict], stats: Counter) -> None:
+    """Print the filtering counts, length percentiles and random examples."""
     print(f"\nRows processed: {stats['rows']:,} | raw sentences: {stats['raw_sentences']:,}")
     for k in ("empty_field", "drop_boilerplate_or_noise", "drop_too_short", "drop_too_long", "drop_duplicate"):
         print(f"  {k}: {stats[k]:,}")
@@ -178,7 +192,8 @@ DRY_ROWS = [
 ]
 
 
-def dry_run(min_words, max_words):
+def dry_run(min_words: int, max_words: int) -> None:
+    """Run the extraction on built-in rows with the regex splitter and check the result."""
     records, stats = extract(DRY_ROWS, regex_split, min_words, max_words)
     report(records, stats)
     texts = [r["en"] for r in records]
@@ -199,7 +214,7 @@ def dry_run(min_words, max_words):
     print("\nDRY RUN OK (nothing written)")
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--output", default=None, help="default: <base_dir>/data/meddialog_en_sentences.jsonl")

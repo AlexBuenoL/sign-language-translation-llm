@@ -64,7 +64,9 @@ from lsc_slt.reporting.stats import Scorer
 from lsc_slt.utils.paths import BASE_DIR
 
 
-def build_report(base, out, n_boot=1000, final_override=None, figures_on=True):
+def build_report(base: str | Path, out: str | Path, n_boot: int = 1000, final_override: str | None = None,
+                 figures_on: bool = True) -> dict:
+    """Collect the runs, select the final model on val, write every table and figure -> the report.json content."""
     base, out = Path(base), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     names = {BASELINE, CONTROL, JOINT50K, PRE50K, FULL_S1, LEGACY, *FT50K_SEEDS, *SWEEP.values(),
@@ -113,7 +115,7 @@ def build_report(base, out, n_boot=1000, final_override=None, figures_on=True):
     return report
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--out", default=None, help="default: <base_dir>/reports/thesis")

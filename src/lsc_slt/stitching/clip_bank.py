@@ -1,4 +1,6 @@
 """Leak-free clip inventory: train-split gloss clips per clean lemma, with the raw-variant preference."""
+from __future__ import annotations
+
 import re
 import zlib
 from collections import Counter, defaultdict
@@ -8,7 +10,7 @@ import numpy as np
 
 from lsc_slt.poses.keypoints import N_KP
 from lsc_slt.stitching.canonical import canonicalize, clip_features, synthetic_clip
-from lsc_slt.stitching.config import TIER_ACTIVE
+from lsc_slt.stitching.config import TIER_ACTIVE, StitchConfig
 from lsc_slt.utils.io import load_json
 
 # Raw-variant preference. A clean lemma pools morphological variants, but T2G lemmas carry no location or
@@ -24,7 +26,7 @@ def _gloss_tokens(gloss):
     return g, {t.strip('"') for t in re.split(r"[-\s>]+", g) if t.strip('"')}
 
 
-def variant_kind(raw, lemma):
+def variant_kind(raw: str, lemma: str) -> str | None:
     """'fingerspelled', 'location' (a body-location token that is not part of the lemma itself, e.g.
     IX-oïda-1, INFLAR-5d-peu, PICOR-E-mà) or None (neutral)."""
     g, toks = _gloss_tokens(raw)
@@ -33,7 +35,7 @@ def variant_kind(raw, lemma):
     return "location" if (toks - _gloss_tokens(lemma)[1]) & BODY_LOCATIONS else None
 
 
-def dispreferred_variants(raws, lemma):
+def dispreferred_variants(raws: set[str], lemma: str) -> set[str]:
     """Raw variants to avoid when the lemma has an alternative: fingerspelled forms if a signed form exists
     (e.g. MAR, COM), then location-marked forms if a neutral one exists (e.g. IX, INFLAR, PICOR). Lemmas whose
     only forms are fingerspelled (O = 'or' is fingerspelled in LSC-UPF) or location-marked (MAL-DE-CAP, ...)
@@ -49,7 +51,7 @@ def dispreferred_variants(raws, lemma):
     return avoid
 
 
-def signer_of(eaf_name):
+def signer_of(eaf_name: str) -> str:
     """'BSC_T4_DAD_00053_CW_20250513.eaf' -> 'CW' (5th '_' field; robust to '..eaf' / ' 2.eaf' names)."""
     parts = Path(eaf_name).name.split("_")
     return parts[4] if len(parts) > 5 else "UNK"
@@ -59,7 +61,8 @@ class ClipBank:
     """Only split=="train" clips of data/raw_gloss_to_poses.json, indexed by clean lemma.
     Arrays are loaded lazily, canonicalized and cached by pose_path."""
 
-    def __init__(self, base, cfg, manifest=None, synthetic_missing=False):
+    def __init__(self, base: str | Path, cfg: StitchConfig, manifest: dict[str, list[dict]] | None = None,
+                 synthetic_missing: bool = False):
         self.base, self.cfg, self.synthetic_missing = Path(base), cfg, synthetic_missing
         data = self.base / "data"
         if manifest is None:
@@ -102,7 +105,7 @@ class ClipBank:
               f"clean lemmas, {len(self.signer_clips)} signers; {len(self.avoided_variants)} lemmas avoid "
               f"location-marked / fingerspelled variants")
 
-    def features(self, clip):
+    def features(self, clip: dict) -> dict | None:
         """Cached canonical features of a clip (None if its skeleton is degenerate)."""
         key = clip["pose_path"]
         if key not in self._cache:

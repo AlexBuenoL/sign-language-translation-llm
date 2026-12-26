@@ -5,8 +5,11 @@ The new target-language token __lsc__ replaces the Catalan BOS of the labels; gl
 
 Usage (cluster):  sbatch slurm/t2g/train_m2m.sh
 """
+from __future__ import annotations
+
 import logging
 import sys
+from typing import TYPE_CHECKING
 
 import evaluate
 import numpy as np
@@ -23,6 +26,9 @@ from transformers import (
 from lsc_slt.t2g.data import load_dataset, split_dataset
 from lsc_slt.utils.paths import BASE_DIR
 
+if TYPE_CHECKING:
+    from transformers import PreTrainedTokenizerBase
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -31,82 +37,83 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def preprocess_function(examples, tokenizer):
+def preprocess_function(examples: dict, tokenizer: PreTrainedTokenizerBase) -> dict:
+    """Tokenize source and lowercased glosses; __lsc__ replaces the Catalan BOS of the labels."""
     tokenizer.src_lang = "ca"
     inputs = [text for text in examples["ca"]]
     targets = [gloss.lower() for gloss in examples["lsc"]]
-    
+
     model_inputs = tokenizer(
         inputs, max_length=128, truncation=True, padding=False
     )
-    
+
     # Setup target tokenizer
     tokenizer.tgt_lang = "ca"
     labels = tokenizer(
         text_target=targets, max_length=128, truncation=True, padding=False
     )
-    
+
     # Manually swap the forced Catalan BOS token for the new LSC token ID in the labels
     lsc_lang_id = tokenizer.convert_tokens_to_ids('__lsc__')
     for seq in labels["input_ids"]:
         seq[0] = lsc_lang_id
-    
+
     model_inputs["labels"] = labels["input_ids"]
     return model_inputs
 
 
-def main():
+def main() -> None:
     torch.manual_seed(42)
     logger.info("Script started. Loading dataset...")
-    
+
     # 1. Load dataset and gloss vocabulary mapping
     JSONL_PATH = f"{BASE_DIR}/data/t2g_dataset.jsonl"
     OUTPUT_DIR = f"{BASE_DIR}/models/m2m_t2g"
-    
+
     texts, glosses = load_dataset(JSONL_PATH)
     logger.info(f"Loaded {len(texts)} sentence pairs. Splitting data...")
-    
+
     # 2. Train / Val / Test Split (80 / 10 / 10)
     raw_datasets = split_dataset(texts, glosses)
-    
+
     logger.info("Initializing M2M model and tokenizer...")
-    
+
     # 3. Initialize model and tokenizer
     MODEL_NAME = "facebook/m2m100_418M"
     tokenizer = M2M100Tokenizer.from_pretrained(MODEL_NAME)
     model = M2M100ForConditionalGeneration.from_pretrained(MODEL_NAME)
-    
+
     # Create specific control token for LSC
     tokenizer.src_lang = "ca"
     tokenizer.add_special_tokens({'additional_special_tokens': ['__lsc__']})
     model.resize_token_embeddings(len(tokenizer))
-    
+
     # Re-tie the encoder, decoder, and lm_head weights after resizing
     model.tie_weights()
-    
+
     # Force the decoder to start with the LSC token
     lsc_lang_id = tokenizer.convert_tokens_to_ids('__lsc__')
     model.generation_config.forced_bos_token_id = lsc_lang_id
-    
+
     logger.info("Added __lsc__ control token, resized embeddings, and re-tied weights.")
-    
+
     # 4. Tokenization
     logger.info("Tokenizing datasets...")
     tokenized_datasets = {
         split: raw_datasets[split].map(
-            preprocess_function, 
-            batched=True, 
+            preprocess_function,
+            batched=True,
             remove_columns=["ca", "lsc"],
             fn_kwargs={"tokenizer": tokenizer}
         )
         for split in raw_datasets
     }
-    
+
     # 5. Evaluation Metrics
     logger.info("Loading evaluation metrics...")
     sacrebleu_metric = evaluate.load("sacrebleu")
     chrf_metric = evaluate.load("chrf")
-    
+
     def compute_metrics(eval_preds):
         preds, labels = eval_preds
         if isinstance(preds, tuple):
@@ -136,7 +143,7 @@ def main():
             "chrf": round(chrf_res["score"], 4),
             "exact_match": round(exact_matches * 100, 4),
         }
-    
+
     # 6. Training arguments config
     logger.info("Configuring training arguments...")
     training_args = Seq2SeqTrainingArguments(
@@ -158,9 +165,9 @@ def main():
         greater_is_better=True,
         report_to="none"
     )
-    
+
     data_collator = DataCollatorForSeq2Seq(tokenizer, model=model)
-    
+
     trainer = Seq2SeqTrainer(
         model=model,
         args=training_args,
@@ -171,11 +178,11 @@ def main():
         compute_metrics=compute_metrics,
         callbacks=[EarlyStoppingCallback(early_stopping_patience=5)]
     )
-    
+
     # 7. Model training
     logger.info("Starting M2M100 training loop...")
     trainer.train()
-    
+
     # 8. Test set eval
     logger.info("Evaluating on test set...")
     test_results = trainer.predict(tokenized_datasets["test"])

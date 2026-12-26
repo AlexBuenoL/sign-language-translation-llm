@@ -120,7 +120,7 @@ FINAL_EVAL_MIN = {"byt5": 10, "qwen": 20}
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
-def flag(argv, name, default=None):
+def flag(argv: list[str], name: str, default: str | None = None) -> str | None:
     """Last value of --name in an argv list (argparse semantics), or default."""
     val = default
     for i, a in enumerate(argv):
@@ -131,19 +131,23 @@ def flag(argv, name, default=None):
     return val
 
 
-def entry_argv(entry):
+def entry_argv(entry: dict) -> list[str]:
+    """Trainer flags of a grid entry."""
     return shlex.split(entry["args"])
 
 
-def run_name(entry, seed):
+def run_name(entry: dict, seed: int) -> str:
+    """Directory name of a run; seeds other than the default one get a _seed<S> suffix."""
     return entry["name"] if seed == DEFAULT_SEED else f"{entry['name']}_seed{seed}"
 
 
-def run_dir(base_dir, entry, seed):
+def run_dir(base_dir: str | Path, entry: dict, seed: int) -> Path:
+    """Output directory of a run."""
     return Path(base_dir) / SWEEP_DIR / run_name(entry, seed)
 
 
-def estimate_hours(entry):
+def estimate_hours(entry: dict) -> float:
+    """Upper bound of the GPU hours of a grid entry (all --epochs, no early stopping)."""
     argv = entry_argv(entry)
     backbone = flag(argv, "--backbone")
     model = flag(argv, "--model_name", "google/byt5-base" if backbone == "byt5" else "Qwen/Qwen2.5-3B-Instruct")
@@ -154,7 +158,8 @@ def estimate_hours(entry):
     return (int(flag(argv, "--epochs")) * per_epoch + FINAL_EVAL_MIN[backbone]) / 60
 
 
-def select_entries(only):
+def select_entries(only: str | None) -> list[tuple[int, dict]]:
+    """(index, entry) of the comma-separated names or id prefixes; None selects the whole grid."""
     if not only:
         return list(enumerate(GRID))
     wanted = [w.strip() for w in only.split(",") if w.strip()]
@@ -168,7 +173,8 @@ def select_entries(only):
     return sorted(set(out), key=lambda t: t[0])
 
 
-def validate_grid():
+def validate_grid() -> None:
+    """Unique names and ids, and no flag that the sweep sets itself."""
     names = [e["name"] for e in GRID]
     assert len(names) == len(set(names)), "duplicate grid names"
     ids = [n.split("_")[0] for n in names]
@@ -181,7 +187,7 @@ def validate_grid():
         assert flag(argv, "--epochs") is not None, e["name"]
 
 
-def delete_weights(path):
+def delete_weights(path: Path) -> int:
     """Remove the checkpoint files of one run directory -> bytes freed."""
     freed = 0
     for name in WEIGHTS:
@@ -197,7 +203,7 @@ def delete_weights(path):
     return freed
 
 
-def prune_weights(base_dir):
+def prune_weights(base_dir: str | Path) -> None:
     """Keep the weights of the best finished sweep run (val beam BLEU, ties -> chrF) and delete those of all other
     FINISHED runs. Runs without results.json (running or interrupted) and non-sweep directories are never touched."""
     done = []
@@ -222,7 +228,8 @@ def prune_weights(base_dir):
 # --------------------------------------------------------------------------- #
 # Commands
 # --------------------------------------------------------------------------- #
-def cmd_list(args):
+def cmd_list(args: argparse.Namespace) -> None:
+    """`list`: the grid with an upper bound of the GPU hours."""
     total = 0.0
     print(f"{'idx':>3}  {'name':<28} {'max h':>5}  args")
     for i, e in enumerate(GRID):
@@ -234,7 +241,7 @@ def cmd_list(args):
           f"typically saves 30-50%). Wall clock = GPU hours / --concurrency.")
 
 
-def cmd_check(args):
+def cmd_check(args: argparse.Namespace) -> None:
     """Every grid entry (+ the flags `run` adds) must parse with the real s2t.args.parse_args."""
     from lsc_slt.s2t.args import parse_args  # torch: only needed here
     from lsc_slt.s2t.runtime import setup_logging
@@ -255,12 +262,14 @@ def cmd_check(args):
     print(f"CHECK OK: {len(GRID)} grid entries parse; output dirs unique under {Path(args.base_dir) / SWEEP_DIR}")
 
 
-def build_train_argv(entry, base_dir, seed):
+def build_train_argv(entry: dict, base_dir: str | Path, seed: int) -> list[str]:
+    """Complete argument list of the trainer for one grid entry."""
     return entry_argv(entry) + ["--base_dir", str(base_dir), "--train_data", "real", "--seed", str(seed),
                                 "--output_dir", str(run_dir(base_dir, entry, seed)), "--eval_test"]
 
 
-def cmd_submit(args):
+def cmd_submit(args: argparse.Namespace) -> None:
+    """`submit`: sbatch a job array over the entries without results.json."""
     todo, done = [], []
     for i, e in select_entries(args.only):
         (done if (run_dir(args.base_dir, e, args.seed) / "results.json").exists() else todo).append(i)
@@ -283,7 +292,8 @@ def cmd_submit(args):
         subprocess.run(cmd, check=True, cwd=REPO)
 
 
-def cmd_run(args):
+def cmd_run(args: argparse.Namespace) -> int:
+    """`run`: train and evaluate one grid entry -> the trainer's exit code."""
     if args.index is not None:
         if not 0 <= args.index < len(GRID):
             sys.exit(f"--index {args.index} outside the grid (0..{len(GRID) - 1})")
@@ -322,20 +332,22 @@ def cmd_run(args):
 # --------------------------------------------------------------------------- #
 # Summary
 # --------------------------------------------------------------------------- #
-def read_jsonl(path):
+def read_jsonl(path: Path) -> list[dict]:
+    """Rows of a JSON-lines file ([] if it does not exist)."""
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def train_sentences(base_dir):
+def train_sentences(base_dir: str | Path) -> set[str] | None:
+    """Real training sentences, for the verbatim-copy diagnostic; None if the manifest is missing."""
     p = Path(base_dir) / "data/train_gt_poses.json"
     if not p.exists():
         return None
     return {r["ca"].strip() for r in json.loads(p.read_text(encoding="utf-8"))}
 
 
-def collect_run(path, train_texts):
+def collect_run(path: Path, train_texts: set[str] | None) -> dict:
     """One run directory -> metrics dict (status done | partial | failed)."""
     meta = json.loads((path / "sweep_run.json").read_text(encoding="utf-8")) if (path / "sweep_run.json").exists() else {}
     log = read_jsonl(path / "train_log.jsonl")
@@ -360,21 +372,24 @@ def collect_run(path, train_texts):
     return r
 
 
-def mean_std(xs):
+def mean_std(xs: list[float | None]) -> tuple[float | None, float | None]:
+    """Mean and sample standard deviation (None for a single value) of the values that are not None."""
     xs = [x for x in xs if x is not None]
     if not xs:
         return None, None
     return round(statistics.mean(xs), 3), (round(statistics.stdev(xs), 3) if len(xs) > 1 else None)
 
 
-def fmt(v, sd=None, w=6):
+def fmt(v: float | None, sd: float | None = None, w: int = 6) -> str:
+    """Right-aligned 'value±sd' table cell ('-' for None)."""
     if v is None:
         return "-".rjust(w)
     s = f"{v:.2f}" + (f"±{sd:.2f}" if sd is not None else "")
     return s.rjust(w)
 
 
-def cmd_summary(args):
+def cmd_summary(args: argparse.Namespace) -> None:
+    """`summary`: rank the finished configurations on val -> models/sweep/summary.{tsv,json}."""
     root = Path(args.base_dir) / SWEEP_DIR
     train_texts = train_sentences(args.base_dir)
     configs = []
@@ -440,7 +455,7 @@ def cmd_summary(args):
 
 
 # --------------------------------------------------------------------------- #
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     sub = ap.add_subparsers(dest="cmd", required=True)

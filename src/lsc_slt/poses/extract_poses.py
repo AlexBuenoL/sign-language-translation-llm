@@ -36,7 +36,8 @@ from lsc_slt.utils.splits import EXPECTED_SPLIT_SIZES, load_t2g, split_indices
 VIDEO_EXTS = (".mp4", ".mov")
 
 
-def resolve_video(eaf_path: Path):
+def resolve_video(eaf_path: Path) -> Path | None:
+    """Video next to the .eaf: the stems of its media descriptor first, then the .eaf's own stem."""
     stems = []
     try:
         desc = ET.parse(eaf_path).getroot().find(".//MEDIA_DESCRIPTOR")
@@ -68,7 +69,8 @@ def _interp(a, valid):
         a[:, c] = np.interp(idx, idx[valid], a[valid, c])
     return a
 
-def assemble(pose, pose_vis, lh, rh, face, min_vis):
+def assemble(pose: np.ndarray, pose_vis: np.ndarray, lh: np.ndarray, rh: np.ndarray, face: np.ndarray,
+             min_vis: float) -> tuple[np.ndarray, dict[str, float]]:
     """Raw per-frame detections (NaN where undetected) -> (T, 76, 3) float32 without NaN.
 
     pose (T,11,3), pose_vis (T,11), lh/rh (T,21,3), face (T,23,3).
@@ -134,7 +136,7 @@ def _xyz(lms, ids=None):
     sel = pts if ids is None else [pts[i] for i in ids]
     return np.array([[p.x, p.y, p.z] for p in sel], dtype=np.float32)
 
-def extract_pose(job):
+def extract_pose(job: tuple) -> tuple[str, bool, str, int, float, dict | None]:
     """job = (video, out_path, start_ms|None, end_ms|None, min_vis, overwrite)."""
     video, out_path, start_ms, end_ms, min_vis, overwrite = job
     import cv2
@@ -197,7 +199,7 @@ def extract_pose(job):
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--data_dir", default=None, help="Default: <base_dir>/data/lsc_upf_data")

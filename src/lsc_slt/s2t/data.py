@@ -22,6 +22,8 @@ Real GT arrays are in raw extractor units and stitched arrays are already canoni
 applied to both anyway, so both kinds of input are normalized by the same definition (idempotent up to the
 median offset of a concatenated sequence).
 """
+from __future__ import annotations
+
 import json
 import logging
 import random
@@ -63,7 +65,7 @@ def _median_dist(a, b):
     return s if np.isfinite(s) and s >= SCALE_EPS else None
 
 
-def relative_features(canon):
+def relative_features(canon: np.ndarray) -> np.ndarray:
     """Canonical (T, 76, 3) -> (T, 76, 3) with hand shape and face made explicit (same layout, no information lost):
       pose  : unchanged canonical (keeps the body wrists, i.e. where the hands are, and the nose)
       hands : (h - h[:, lm0]) / median |lm9 - lm0|         (wrist-relative, hand-size units)
@@ -81,7 +83,7 @@ def relative_features(canon):
     return x
 
 
-def cap_frames(x, max_frames):
+def cap_frames(x: np.ndarray, max_frames: int) -> np.ndarray:
     """Uniformly subsample sequences longer than max_frames (keeps the whole sentence, unlike truncation)."""
     T = x.shape[0]
     if max_frames is None or T <= max_frames:
@@ -90,7 +92,7 @@ def cap_frames(x, max_frames):
     return x[idx]
 
 
-def prepare_pose(arr, max_frames, features="canonical"):
+def prepare_pose(arr: np.ndarray, max_frames: int, features: str = "canonical") -> np.ndarray:
     """(T, 76, 3) array (raw or canonical) -> (T', 228) float32 features, T' <= max_frames."""
     assert features in FEATURE_MODES, features
     arr = np.asarray(arr)
@@ -104,7 +106,8 @@ def prepare_pose(arr, max_frames, features="canonical"):
     return x
 
 
-def feature_stats(ds, floor=STD_FLOOR, max_sequences=None, seed=42):
+def feature_stats(ds: PoseTextDataset, floor: float = STD_FLOOR, max_sequences: int | None = None,
+                  seed: int = 42) -> tuple[np.ndarray, np.ndarray, dict]:
     """Per-dimension mean / std (228,) float32 over the frames of a training set, weighted like training sees it
     (an upsampled real sentence counts --real_upsample times). With max_sequences, a seeded sample of that many
     training positions (without replacement) is used, so startup stays fast for very large synthetic sets.
@@ -138,7 +141,8 @@ def feature_stats(ds, floor=STD_FLOOR, max_sequences=None, seed=42):
     return mean.astype(np.float32), std.astype(np.float32), info
 
 
-def load_manifest(base_dir, rel_path, expected_split=None):
+def load_manifest(base_dir: str | Path, rel_path: str, expected_split: str | None = None) -> list[dict]:
+    """Rows of a pose manifest (JSON list); asserts that every row belongs to expected_split."""
     path = Path(base_dir) / rel_path
     rows = json.loads(path.read_text(encoding="utf-8"))
     if expected_split is not None:
@@ -147,7 +151,7 @@ def load_manifest(base_dir, rel_path, expected_split=None):
     return rows
 
 
-def check_disjoint(*row_sets):
+def check_disjoint(*row_sets: tuple[str, list[dict]]) -> None:
     """Split-leak guard: the sentence_idx sets of the given manifests must not overlap."""
     seen = {}
     for name, rows in row_sets:
@@ -162,7 +166,7 @@ def _norm_text(t):
     return " ".join(t.lower().split())
 
 
-def dedup_rows(rows):
+def dedup_rows(rows: list[dict]) -> tuple[list[dict], int]:
     """Drop repeated pose files (the same synthetic sentence listed in two --extra_train_json manifests)."""
     seen, out = set(), []
     for r in rows:
@@ -172,7 +176,7 @@ def dedup_rows(rows):
     return out, len(rows) - len(out)
 
 
-def drop_text_overlap(rows, *eval_row_sets):
+def drop_text_overlap(rows: list[dict], *eval_row_sets: list[dict]) -> tuple[list[dict], int]:
     """Synthetic rows whose Catalan text equals a val / test sentence (case / whitespace-insensitive) are removed,
     so the synthetic data cannot hand the model an evaluation target verbatim. -> kept rows, number dropped."""
     held_out = {_norm_text(r["ca"]) for rows_ in eval_row_sets for r in rows_}
@@ -180,7 +184,9 @@ def drop_text_overlap(rows, *eval_row_sets):
     return kept, len(rows) - len(kept)
 
 
-def compose_train_rows(base_rows, extra_rows, real_upsample=1, max_total=None, seed=42, subset="random"):
+def compose_train_rows(base_rows: list[dict], extra_rows: list[dict], real_upsample: int = 1,
+                       max_total: int | None = None, seed: int = 42,
+                       subset: str = "random") -> tuple[list[dict], list[int], dict]:
     """Training composition -> (unique_rows, index, info). index[i] is the unique row of training position i.
 
       real_upsample = 0 : extra rows only (synthetic-only pre-training); base_rows are not used
@@ -233,8 +239,8 @@ class PoseTextDataset(Dataset):
     __getitem__ instead (very large synthetic sets; only the files' existence is checked up front).
     index: training position -> unique row (repeats = upsampling); default one position per row."""
 
-    def __init__(self, rows, base_dir, max_pose_frames=512, name="data", features="canonical", index=None,
-                 lazy=False):
+    def __init__(self, rows: list[dict], base_dir: str | Path, max_pose_frames: int = 512, name: str = "data",
+                 features: str = "canonical", index: list[int] | None = None, lazy: bool = False):
         self.rows, self.base_dir, self.max_pose_frames, self.features = list(rows), base_dir, max_pose_frames, features
         self.index = list(range(len(self.rows))) if index is None else list(index)
         assert all(0 <= j < len(self.rows) for j in self.index), "index out of range"
@@ -263,7 +269,8 @@ class PoseTextDataset(Dataset):
                 "sentence_idx": r["sentence_idx"], "num_frames": int(arr.shape[0])}
 
     @classmethod
-    def from_arrays(cls, arrays, texts, max_pose_frames=512, name="synthetic", features="canonical"):
+    def from_arrays(cls, arrays: list[np.ndarray], texts: list[str], max_pose_frames: int = 512,
+                    name: str = "synthetic", features: str = "canonical") -> PoseTextDataset:
         """In-memory construction (dry run / library use): arrays are (T, 76, 3)."""
         ds = cls.__new__(cls)
         ds.items = [{"poses": prepare_pose(a, max_pose_frames, features), "text": t.strip(), "sentence_idx": -1 - i,
@@ -271,10 +278,12 @@ class PoseTextDataset(Dataset):
         ds.rows, ds.index, ds.lazy = None, list(range(len(ds.items))), False
         return ds
 
-    def unique_index(self, i):
+    def unique_index(self, i: int) -> int:
+        """Unique row behind training position i."""
         return self.index[i]
 
-    def load_unique(self, j):
+    def load_unique(self, j: int) -> dict:
+        """Prepared item of unique row j (read from disk if lazy)."""
         return self._load(self.rows[j]) if self.lazy else self.items[j]
 
     def __len__(self):
@@ -284,7 +293,7 @@ class PoseTextDataset(Dataset):
         return self.load_unique(self.index[i])
 
 
-def collate_s2t(batch):
+def collate_s2t(batch: list[dict]) -> dict:
     """-> poses (B, T_max, 228) float32 zero-padded, pose_attention_mask (B, T_max) bool, texts, sentence_idx."""
     lens = [b["poses"].shape[0] for b in batch]
     T = max(lens)

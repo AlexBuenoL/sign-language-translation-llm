@@ -1,10 +1,18 @@
 """Optimizer, learning-rate schedule and step counts."""
+from __future__ import annotations
+
+import argparse
 import math
+from typing import TYPE_CHECKING
 
 import torch
 
+if TYPE_CHECKING:
+    from lsc_slt.s2t.models import S2TBase
 
-def build_optimizer(args, model, total_steps):
+
+def build_optimizer(args: argparse.Namespace, model: S2TBase,
+                    total_steps: int) -> tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler]:
     """AdamW | Adafactor over the pose-encoder / backbone parameter groups + warmup-cosine | warmup-constant."""
     from transformers import get_constant_schedule_with_warmup, get_cosine_schedule_with_warmup
     groups = model.param_groups(args.lr_pose, args.lr_backbone, args.weight_decay)
@@ -21,13 +29,14 @@ def build_optimizer(args, model, total_steps):
     return opt, sched
 
 
-def warmup_steps(args, total_steps):
+def warmup_steps(args: argparse.Namespace, total_steps: int) -> int:
+    """Warmup length in optimizer steps (--warmup_samples, else --warmup_ratio of the planned run)."""
     if args.warmup_samples is not None:
         return math.ceil(args.warmup_samples / (args.batch_size * args.grad_accum))
     return int(args.warmup_ratio * total_steps)
 
 
-def total_train_steps(args, n_train):
+def total_train_steps(args: argparse.Namespace, n_train: int) -> tuple[int, int, int]:
     """Optimizer steps of the planned run (--max_train_samples, else --epochs full passes) and its epochs/samples."""
     nb = math.ceil(n_train / args.batch_size)
     per_epoch = math.ceil(nb / args.grad_accum)

@@ -4,12 +4,14 @@ dry_run_one() checks one pose encoder x feature mode (shapes, masks, standardiza
 steps, decoding options, checkpoint round trip). dry_run_pipeline() runs merging, two-stage training, resume,
 milestones and evaluation end to end on fake manifests. Run with `python -m lsc_slt.s2t.train --dry_run`.
 """
+import argparse
 import contextlib
 import gc
 import json
 import logging
 import shutil
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -29,7 +31,7 @@ logger = logging.getLogger("s2t")
 
 
 @contextlib.contextmanager
-def strict_fp32():
+def strict_fp32() -> Iterator[None]:
     """Disable TF32 (cuDNN convs use it by default on Ampere+: ~1e-3 relative error) for exact-ish comparisons."""
     saved = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
     torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
@@ -39,7 +41,7 @@ def strict_fp32():
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = saved
 
 
-def synthetic_poses(rng, B=2, T=64):
+def synthetic_poses(rng: np.random.Generator, B: int = 2, T: int = 64) -> np.ndarray:
     """(B, T, 76, 3) raw-unit skeletons (shoulders ~0.25 apart, hips below) with random motion."""
     x = 0.5 + 0.05 * rng.standard_normal((B, T, sd.N_KP, 3)).astype(np.float32)
     x[:, :, 3, 0] -= 0.125      # left shoulder   (POSE_NAMES order: nose, l/r ear, l/r shoulder, ..., l/r hip)
@@ -48,7 +50,7 @@ def synthetic_poses(rng, B=2, T=64):
     return x
 
 
-def check_relative_features(raw, max_frames):
+def check_relative_features(raw: np.ndarray, max_frames: int) -> None:
     """relative_features(): pose block untouched, hands / face in their own units, degenerate blocks -> 0."""
     can = sd.prepare_pose(raw, max_frames, "canonical").reshape(-1, 76, 3)
     rel = sd.prepare_pose(raw, max_frames, "relative").reshape(-1, 76, 3)
@@ -81,7 +83,8 @@ def _strip_special(seq, model):
     return out
 
 
-def check_decoding_options(model, poses, mask, device, bf16, greedy, tag):
+def check_decoding_options(model: sm.S2TBase, poses: torch.Tensor, mask: torch.Tensor, device: torch.device, bf16: bool,
+                           greedy: list[str], tag: str) -> None:
     """Default decoding is unchanged; no_repeat_ngram_size N leaves no repeated token N-gram; repetition_penalty runs."""
     with torch.no_grad(), autocast(device, bf16):
         same = model.generate(poses, mask, num_beams=1, max_new_tokens=8, no_repeat_ngram_size=0,
@@ -100,7 +103,10 @@ def check_decoding_options(model, poses, mask, device, bf16, greedy, tag):
                 f"(plain greedy repeated {reps_free}), repetition_penalty runs")
 
 
-def dry_run_one(args, pose_encoder, features, standardize, model_dir, device, bf16, tmp):
+def dry_run_one(args: argparse.Namespace, pose_encoder: str, features: str, standardize: bool, model_dir: str,
+                device: torch.device, bf16: bool, tmp: str) -> None:
+    """All single-model checks for one pose encoder x feature mode: data, encoder, loss masking, 2 train steps,
+    decoding, reload."""
     seed_all(args.seed)
     rng = np.random.default_rng(0)
     raw = synthetic_poses(rng)                                       # (2, 64, 76, 3)
@@ -254,7 +260,7 @@ def dry_run_one(args, pose_encoder, features, standardize, model_dir, device, bf
     torch.cuda.empty_cache()
 
 
-def check_composition():
+def check_composition() -> None:
     """compose_train_rows at the real sizes (2,228 LSC-UPF train rows, 50,000 MedDialog rows); no files."""
     real = [{"sentence_idx": i, "pose_path": f"r/{i}.npy", "ca": f"r{i}"} for i in range(2228)]
     synth = [{"sentence_idx": -1 - i, "pose_path": f"s/{i}.npy", "ca": f"s{i}"} for i in range(50000)]
@@ -291,7 +297,7 @@ def check_composition():
                 "max_total 50,000 -> 11,140 real (5 x 2,228) + 38,860 synthetic (seeded, deterministic)")
 
 
-def check_streaming_stats(rng):
+def check_streaming_stats(rng: np.random.Generator) -> None:
     """feature_stats: streaming == np.mean / np.std over the concatenated frames (with repeats), sampling cap."""
     arrays = [synthetic_poses(rng, 1, int(T))[0] for T in rng.integers(20, 90, size=7)]
     ds = sd.PoseTextDataset.from_arrays(arrays, [f"t{i}" for i in range(7)], features="relative")
@@ -306,7 +312,7 @@ def check_streaming_stats(rng):
                 "sampling cap ok")
 
 
-def write_fake_base(base, rng):
+def write_fake_base(base: Path, rng: np.random.Generator) -> tuple[dict[str, list[dict]], list[dict]]:
     """Fake <base>/data manifests + .npy: real train / val / test (raw units) and two overlapping synthetic manifests
     whose motion is 3x larger (different standardization stats than the real data)."""
     texts = ["Et fa mal el cap?", "Has pres la medicació avui?", "Respira fons.", "On et fa mal?",
@@ -353,7 +359,7 @@ def _trained_tensors(ck_dir):
     return out
 
 
-def check_long_run(args, base, common, synth_flags):
+def check_long_run(args: argparse.Namespace, base: Path, common: list[str], synth_flags: list[str]) -> None:
     """Long-run machinery on fake data: sample-based evaluation, milestones (usable with --init_from), nr3-guarded val
     decoding, chrF selection, warmup_samples + constant lr, prefix subsets; an interrupted run resumed with the same
     command ends bit-identical to the uninterrupted one; changed settings are refused; a finished run is skipped."""
@@ -421,7 +427,7 @@ def check_long_run(args, base, common, synth_flags):
                 "skipped; milestone loads with --init_from")
 
 
-def dry_run_pipeline(args, model_dir, tmp):
+def dry_run_pipeline(args: argparse.Namespace, model_dir: str, tmp: str) -> None:
     """Merging + two-stage path end to end on fake data with the tiny backbone: Stage 1 synthetic only
     (--real_upsample 0, lazy loading, sampled stats) -> joint (--real_upsample 5 --max_total_train) ->
     Stage 2 (--init_from, real only) -> s2t/evaluate.py. Checks composition files, norm_stats.pt reuse and the
@@ -572,11 +578,12 @@ def dry_run_pipeline(args, model_dir, tmp):
     assert all("looped" in c["val"] and "len_ratio" in c["test"] for c in grid["configs"])
     logger.info("[pipeline] decoding options ok: --tag keeps results.json, --decoding_grid selects on val and its "
                 "'base' setting reproduces results.json exactly")
-    logger.info(f"[pipeline] s2t/evaluate.py ok: val/test decoded with the checkpoint's norm_stats.pt; mismatching / "
-                f"missing norm_stats.pt rejected (strict) or replaced by the encoder buffers (legacy)")
+    logger.info("[pipeline] s2t/evaluate.py ok: val/test decoded with the checkpoint's norm_stats.pt; mismatching / "
+                "missing norm_stats.pt rejected (strict) or replaced by the encoder buffers (legacy)")
 
 
-def dry_run(args):
+def dry_run(args: argparse.Namespace) -> None:
+    """Run every check in a temporary directory (--dry_run)."""
     device = torch.device("cuda" if (args.dry_run_full_model and torch.cuda.is_available()) else "cpu")
     bf16 = use_bf16(args) and device.type == "cuda"
     tmp = tempfile.mkdtemp(prefix="s2t_dry_")

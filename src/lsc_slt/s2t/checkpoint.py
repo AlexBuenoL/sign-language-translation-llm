@@ -2,6 +2,7 @@
 
 Resume state (<out>/last/): model weights (save_s2t layout) + optimizer / scheduler / counters / RNG states.
 """
+import argparse
 import json
 import logging
 import random
@@ -27,30 +28,34 @@ RESUME_KEYS = ("backbone", "model_name", "pose_encoder", "frame_stride", "featur
                "val_no_repeat_ngram_size", "val_repetition_penalty", "num_beams", "seed")
 
 
-def resume_fingerprint(args, n_train):
+def resume_fingerprint(args: argparse.Namespace, n_train: int) -> dict:
+    """Settings and training-set size that must be unchanged to resume a run."""
     return {**{k: getattr(args, k) for k in RESUME_KEYS}, "n_train": n_train}
 
 
-def find_resume_state(out):
+def find_resume_state(out: Path) -> Path | None:
+    """Directory of the latest complete resume state of a run directory, or None."""
     for name in (STATE_DIR, STATE_DIR + ".old"):                 # .old: a crash in the middle of the swap
         if (out / name / STATE_FILE).exists():
             return out / name
     return None
 
 
-def reset_run_dir(out):
+def reset_run_dir(out: Path) -> None:
     """Fresh start: remove the state of an earlier (unfinished or --no_resume) run in the same directory."""
     for name in (STATE_DIR, STATE_DIR + ".old", STATE_DIR + ".tmp", MILESTONE_DIR):
         shutil.rmtree(out / name, ignore_errors=True)
     (out / DONE_FILE).unlink(missing_ok=True)
 
 
-def rng_states():
+def rng_states() -> dict:
+    """States of the Python, numpy, torch and CUDA random generators."""
     return {"python": random.getstate(), "numpy": np.random.get_state(), "torch": torch.get_rng_state(),
             "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None}
 
 
-def set_rng_states(rng):
+def set_rng_states(rng: dict) -> None:
+    """Restore the states saved by rng_states()."""
     random.setstate(rng["python"])
     np.random.set_state(rng["numpy"])
     torch.set_rng_state(rng["torch"])
@@ -58,7 +63,8 @@ def set_rng_states(rng):
         torch.cuda.set_rng_state_all(rng["cuda"])
 
 
-def save_resume_state(out, model, opt, sched, state, meta):
+def save_resume_state(out: Path, model: sm.S2TBase, opt: torch.optim.Optimizer,
+                      sched: torch.optim.lr_scheduler.LRScheduler, state: dict, meta: dict) -> None:
     """-> <out>/last/ (written to last.tmp/, then swapped in, so a kill during the save keeps the previous state)."""
     tmp, last, old = out / (STATE_DIR + ".tmp"), out / STATE_DIR, out / (STATE_DIR + ".old")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -72,7 +78,8 @@ def save_resume_state(out, model, opt, sched, state, meta):
     shutil.rmtree(old, ignore_errors=True)
 
 
-def load_resume_state(path, fingerprint):
+def load_resume_state(path: Path, fingerprint: dict) -> dict:
+    """Read a resume state; ValueError if the settings differ from those of the interrupted run."""
     ck = torch.load(path / STATE_FILE, map_location="cpu", weights_only=False)      # our own file (RNG states)
     have = ck["state"]["fingerprint"]
     diff = {k: (have.get(k), v) for k, v in fingerprint.items() if have.get(k) != v}
@@ -83,7 +90,8 @@ def load_resume_state(path, fingerprint):
     return ck
 
 
-def save_milestone(model, out, name, meta, standardize):
+def save_milestone(model: sm.S2TBase, out: Path, name: str, meta: dict, standardize: bool) -> Path:
+    """Complete checkpoint in <out>/milestones/<name>/, usable with --init_from."""
     d = out / MILESTONE_DIR / name
     shutil.rmtree(d, ignore_errors=True)
     sm.save_s2t(model, d, meta)
@@ -92,7 +100,8 @@ def save_milestone(model, out, name, meta, standardize):
     return d
 
 
-def checkpoint_meta(args, extra=None):
+def checkpoint_meta(args: argparse.Namespace, extra: dict | None = None) -> dict:
+    """Run settings stored in s2t_config.json next to the model setup."""
     return {"base_model": args.model_name, "train_data": args.train_data, "max_pose_frames": args.max_pose_frames,
             "features": args.features, "standardize": args.standardize, "init_from": args.init_from,
             "extra_train_json": list(args.extra_train_json), "real_upsample": args.real_upsample,
@@ -100,7 +109,7 @@ def checkpoint_meta(args, extra=None):
             "lora": lora_cfg(args) if args.backbone == "qwen" else None, "args": vars(args), **(extra or {})}
 
 
-def check_init_compat(args):
+def check_init_compat(args: argparse.Namespace) -> dict:
     """--init_from must hold a checkpoint of the same architecture and input features -> its s2t_config."""
     ck = Path(args.init_from)
     if not (ck / "s2t_config.json").exists() or not (ck / "pose_encoder.pt").exists():

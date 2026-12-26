@@ -2,7 +2,8 @@
 import re
 
 
-def text_metrics(hyps, refs):
+def text_metrics(hyps: list[str], refs: list[str]) -> dict[str, float]:
+    """sacreBLEU corpus BLEU / chrF and the percentage of exact matches."""
     import sacrebleu
     return {"bleu": round(sacrebleu.corpus_bleu(hyps, [refs]).score, 4),
             "chrf": round(sacrebleu.corpus_chrf(hyps, [refs]).score, 4),
@@ -19,7 +20,7 @@ def _words(t):
     return re.findall(r"\w+|[^\w\s]", t.lower())
 
 
-def is_looped(hyp, min_repeats=4, max_n=3):
+def is_looped(hyp: str, min_repeats: int = 4, max_n: int = 3) -> bool:
     """A word / punctuation n-gram (n <= max_n) repeated >= min_repeats times in a row ('sí, sí, sí, sí, ...')."""
     w = _words(hyp)
     for n in range(1, max_n + 1):
@@ -30,7 +31,7 @@ def is_looped(hyp, min_repeats=4, max_n=3):
     return False
 
 
-def output_stats(rows):
+def output_stats(rows: list[dict]) -> dict:
     """Repetition / length diagnostics of decoded rows: looped outputs, hypothesis / reference word-length ratio."""
     hyp_len = sum(len(r["hyp"].split()) for r in rows)
     ref_len = sum(len(r["ref"].split()) for r in rows)

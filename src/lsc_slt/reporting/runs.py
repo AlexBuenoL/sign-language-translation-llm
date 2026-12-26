@@ -1,5 +1,6 @@
 """The runs that enter the report, and a reader for one run directory."""
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -27,12 +28,14 @@ CANDIDATES = [s2 for _, _, _, s2 in SCALING] + [r for _, r in MILESTONES] + [LEG
 FUNNELS = ["data/meddialog_stitched.funnel.json", "data/meddialog_stitched_50k.funnel.json"]
 
 
-def read_json(p):
+def read_json(p: str | Path) -> dict | list | None:
+    """Parsed JSON file, or None if it does not exist."""
     p = Path(p)
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
-def read_jsonl(p):
+def read_jsonl(p: str | Path) -> list[dict]:
+    """Rows of a JSON-lines file ([] if it does not exist)."""
     p = Path(p)
     if not p.exists():
         return []
@@ -43,7 +46,7 @@ class Run:
     """One models/<name>/ directory: results.json (plain beam), decoding_grid.json (val-selected decoding),
     train_log.jsonl, train_done.json, s2t_config.json, train_composition.json, predictions."""
 
-    def __init__(self, base, name):
+    def __init__(self, base: str | Path, name: str):
         self.name, self.dir = name, Path(base) / "models" / name
         self.results = read_json(self.dir / "results.json")
         self.grid = read_json(self.dir / "decoding_grid.json")
@@ -53,20 +56,22 @@ class Run:
         self.comp = read_json(self.dir / "train_composition.json")
 
     @property
-    def ok(self):
+    def ok(self) -> bool:
+        """True if the run has been evaluated (results.json or decoding_grid.json)."""
         return bool(self.results or self.grid)
 
     def _grid_cfg(self, name):
         return next((c for c in (self.grid or {}).get("configs", []) if c["name"] == name), None)
 
-    def decoding(self, which="sel"):
+    def decoding(self, which: str = "sel") -> tuple[str, dict | None]:
         """-> (decoding name, config dict | None). sel = the val-selected setting; plain = 'base'."""
         if self.grid:
             name = self.grid["selected"] if which == "sel" else "base"
             return name, self._grid_cfg(name)
         return "base", None
 
-    def metrics(self, split, which="sel"):
+    def metrics(self, split: str, which: str = "sel") -> dict | None:
+        """Metrics of one split with the val-selected ('sel') or the plain ('plain') decoding; None if missing."""
         name, cfg = self.decoding(which)
         if cfg and split in cfg:
             m = dict(cfg[split])
@@ -77,7 +82,8 @@ class Run:
             return {**self.results[split], "decoding": "base (results.json)"}
         return None
 
-    def predictions(self, split, which="sel"):
+    def predictions(self, split: str, which: str = "sel") -> tuple[list[dict] | None, str | None]:
+        """(prediction rows, file name) of one split, or (None, None)."""
         nb = (self.grid or self.results or {}).get("num_beams", 5)
         name, cfg = self.decoding(which)
         files = ([f"{split}_predictions_beam{nb}_dec-{name}.jsonl"] if cfg else []) + [f"{split}_predictions_beam{nb}.jsonl"]
@@ -88,26 +94,31 @@ class Run:
         return None, None
 
     @property
-    def init_from(self):
+    def init_from(self) -> str | None:
+        """Stage-1 checkpoint that the run started from (--init_from)."""
         return (self.config or {}).get("init_from")
 
 
-def get(m, k, nd=2):
+def get(m: dict | None, k: str, nd: int = 2) -> float | None:
+    """Rounded metric k, or None if the metrics or the value are missing."""
     return None if m is None or m.get(k) is None else round(float(m[k]), nd)
 
 
-def fmt(v, nd=2):
+def fmt(v: object, nd: int = 2) -> str:
+    """Table cell: '-' for None, floats with nd decimals."""
     return "-" if v is None else (f"{v:.{nd}f}" if isinstance(v, float) else str(v))
 
 
-def mean_sd(vals):
+def mean_sd(vals: Iterable[float | None]) -> tuple[float | None, float | None, int]:
+    """(mean, sample standard deviation or None for a single value, n) of the values that are not None."""
     vals = [v for v in vals if v is not None]
     if not vals:
         return None, None, 0
     return float(np.mean(vals)), (float(np.std(vals, ddof=1)) if len(vals) > 1 else None), len(vals)
 
 
-def fmt_msd(m, s, n, nd=2):
+def fmt_msd(m: float | None, s: float | None, n: int, nd: int = 2) -> str:
+    """Table cell 'mean ± sd (n=...)'."""
     if m is None:
         return "-"
     return f"{m:.{nd}f} ± {s:.{nd}f} (n={n})" if s is not None else f"{m:.{nd}f} (n={n})"

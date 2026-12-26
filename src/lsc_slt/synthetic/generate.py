@@ -25,6 +25,7 @@ import sys
 import time
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -51,20 +52,20 @@ FILES_PER_SHARD = 10000
 # --------------------------------------------------------------------------- #
 # Input loading + text pre-filter
 # --------------------------------------------------------------------------- #
-def id_num(rid):
+def id_num(rid: str) -> int:
     """'meddialog_0001234' -> 1234."""
     tail = rid.rsplit("_", 1)[-1]
     assert tail.isdigit(), f"unexpected id {rid!r}"
     return int(tail)
 
 
-def norm_ca(s):
+def norm_ca(s: str) -> str:
     """Dedup key: NFC, lowercase, punctuation -> space (Unicode-aware: keeps à, é, ç, ï), collapsed whitespace."""
     s = unicodedata.normalize("NFC", s).lower()
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s)).strip()
 
 
-def read_jsonl(path):
+def read_jsonl(path: Path) -> list[dict]:
     """Rows of a translation shard. An unparsable *last* line (shard still being written / killed) is skipped."""
     rows, bad = [], []
     with open(path, encoding="utf-8") as f:
@@ -82,7 +83,8 @@ def read_jsonl(path):
     return rows
 
 
-def load_inputs(paths):
+def load_inputs(paths: list[Path]) -> list[dict]:
+    """Rows of all translation shards."""
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
         sys.exit(f"Missing input shard(s): {missing}")
@@ -94,7 +96,7 @@ def load_inputs(paths):
     return rows
 
 
-def text_filter(raw_rows, args):
+def text_filter(raw_rows: list[dict], args: argparse.Namespace) -> tuple[list[dict], Counter]:
     """-> (rows in processing order, Counter funnel). Rows are deduplicated in id order (first id wins) and then
     shuffled with --seed (--order shuffle) or kept in id order (--order id)."""
     f = Counter(input=len(raw_rows))
@@ -133,7 +135,7 @@ def text_filter(raw_rows, args):
 # --------------------------------------------------------------------------- #
 # Clip bank, anchor sampling, stitching
 # --------------------------------------------------------------------------- #
-def build_bank(base, cfg, synthetic_missing):
+def build_bank(base: str | Path, cfg: StitchConfig, synthetic_missing: bool) -> tuple[ClipBank, set[str]]:
     """-> (train-only ClipBank, set of the pose_path of every split=="train" clip) for the leak check."""
     manifest = load_json(Path(base) / "data" / "raw_gloss_to_poses.json")
     bank = ClipBank(base, cfg, manifest, synthetic_missing=synthetic_missing)
@@ -142,7 +144,7 @@ def build_bank(base, cfg, synthetic_missing):
     return bank, train_paths
 
 
-def sample_anchor(lemmas, bank, rng, slack):
+def sample_anchor(lemmas: list[str], bank: ClipBank, rng: np.random.Generator, slack: float) -> str | None:
     """Anchor signer drawn uniformly among the signers whose train clips cover >= slack x the lemma count of the
     best-covering signer (spreads synthetic sentences over bodies / handedness). slack >= 1: the existing rule
     (best signer; rng only breaks ties)."""
@@ -158,11 +160,12 @@ def sample_anchor(lemmas, bank, rng, slack):
     return eligible[int(rng.integers(len(eligible)))]
 
 
-def shard_rel_path(rid):
+def shard_rel_path(rid: str) -> str:
+    """Pose file of a row, relative to the base directory (10,000 files per folder)."""
     return f"{POSE_SUBDIR}/shard_{id_num(rid) // FILES_PER_SHARD:03d}/{rid}.npy"
 
 
-def save_pose(path, poses, overwrite):
+def save_pose(path: Path, poses: np.ndarray, overwrite: bool) -> bool:
     """tmp + atomic replace; an identical existing file is left alone (as in stitching/generate_train.py). -> True if written."""
     if not overwrite and path.exists() and np.array_equal(np.load(path), poses):
         return False
@@ -173,7 +176,7 @@ def save_pose(path, poses, overwrite):
     return True
 
 
-def write_manifest(path, rows):
+def write_manifest(path: Path, rows: list[dict]) -> None:
     """JSON list with one compact object per line (stays manageable at ~1.9M rows), written atomically."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -184,7 +187,8 @@ def write_manifest(path, rows):
     tmp.replace(path)
 
 
-def default_manifest_name(max_kept):
+def default_manifest_name(max_kept: int | None) -> str:
+    """meddialog_stitched[_<N/1000>k].json."""
     if not max_kept:
         return "meddialog_stitched.json"
     return f"meddialog_stitched_{max_kept // 1000}k.json" if max_kept % 1000 == 0 else f"meddialog_stitched_{max_kept}.json"
@@ -194,7 +198,9 @@ def _pct(v, q):
     return round(float(np.percentile(v, q)), 1) if len(v) else None
 
 
-def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_decoder, want_meta, manifest_path):
+def generate(args: argparse.Namespace, rows: list[dict], ftext: Counter, bank: ClipBank, train_paths: set[str],
+             out_base: Path, cache_path: Path, make_decoder: Callable[[], Callable[[list[dict]], list[str]]],
+             want_meta: dict, manifest_path: Path) -> dict:
     """Chunked T2G (cached) -> gates -> stitching -> .npy + manifest + funnel. Returns the funnel dict."""
     cfg = bank.cfg
     t0 = time.time()
@@ -319,7 +325,8 @@ def generate(args, rows, ftext, bank, train_paths, out_base, cache_path, make_de
     return funnel
 
 
-def print_funnel(fn, manifest_path, funnel_path):
+def print_funnel(fn: dict, manifest_path: Path, funnel_path: Path) -> None:
+    """Print the filtering funnel and the selection statistics."""
     t, g, k = fn["text"], fn["gates"], fn["kept"]
     lines = [("input rows (all shards)", t["input"])]
     lines += [(f"  - {name}", t[key]) for name, key in (
@@ -340,7 +347,7 @@ def print_funnel(fn, manifest_path, funnel_path):
     print(f"Wrote {manifest_path} and {funnel_path} ({fn['runtime_s']:.0f}s)")
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--inputs", nargs="+", default=DEFAULT_INPUTS, help="Translation shards (relative to base_dir).")

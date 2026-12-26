@@ -1,14 +1,16 @@
 """Numerical checks of the stitching building blocks (run by `python -m lsc_slt.stitching.evaluate --dry_run`)."""
+from __future__ import annotations
+
 import numpy as np
 
 from lsc_slt.stitching.canonical import canonicalize, clip_features, synthetic_clip, trim_bounds
 from lsc_slt.stitching.clip_bank import dispreferred_variants, variant_kind
-from lsc_slt.stitching.config import L_HIP, L_SH, MANUAL, MODES, R_HIP, R_SH
+from lsc_slt.stitching.config import L_HIP, L_SH, MANUAL, MODES, R_HIP, R_SH, StitchConfig
 from lsc_slt.stitching.metrics import dtw_mje, jerk_split
 from lsc_slt.stitching.render import butterworth, render
 
 
-def self_tests(cfg):
+def self_tests(cfg: StitchConfig) -> None:
     """Numerical checks of the building blocks (run by --dry_run; needs no data)."""
     x = canonicalize(synthetic_clip(40, 1))
     hip = np.median(0.5 * (x[:, L_HIP] + x[:, R_HIP]), axis=0)

@@ -1,13 +1,15 @@
 """Canonical normalization (hip midpoint -> origin, shoulder width -> 1), rest-frame trimming, per-clip features."""
+from __future__ import annotations
+
 import math
 
 import numpy as np
 
 from lsc_slt.poses.keypoints import SLICES
-from lsc_slt.stitching.config import L_HIP, L_SH, L_WR, POSE_INDEX, R_HIP, R_SH, R_WR, WRISTS
+from lsc_slt.stitching.config import L_HIP, L_SH, L_WR, POSE_INDEX, R_HIP, R_SH, R_WR, WRISTS, StitchConfig
 
 
-def canonicalize(arr):
+def canonicalize(arr: np.ndarray) -> np.ndarray:
     """(T, 76, 3) extractor coordinates -> float32 canonical coordinates (units = shoulder widths).
 
     Every frame is translated by the clip's *median* hip midpoint and divided by its *median* 3D shoulder
@@ -24,7 +26,7 @@ def canonicalize(arr):
     return out
 
 
-def trim_bounds(x, alpha):
+def trim_bounds(x: np.ndarray, alpha: float) -> tuple[int, int]:
     """Walsh et al. rest-frame crop on the dominant (most travelled) wrist.
 
     Leading/trailing frames are dropped while the cumulative wrist travel from that edge stays within
@@ -48,7 +50,7 @@ def trim_bounds(x, alpha):
     return s, e
 
 
-def edge_velocity(x, end):
+def edge_velocity(x: np.ndarray, end: bool) -> np.ndarray:
     """Mean per-frame velocity of every joint over the last (end=True) / first <= 3 steps -> (76, 3)."""
     k = min(3, len(x) - 1)
     if k <= 0:
@@ -56,7 +58,7 @@ def edge_velocity(x, end):
     return (x[-1] - x[-1 - k]) / k if end else (x[k] - x[0]) / k
 
 
-def clip_features(x, cfg):
+def clip_features(x: np.ndarray, cfg: StitchConfig) -> dict:
     """Canonical clip -> trim range, boundary wrist positions and edge velocities (of the trimmed part)."""
     s, e = trim_bounds(x, cfg.alpha_crop)
     seg = x[s:e]
@@ -64,7 +66,7 @@ def clip_features(x, cfg):
             "v_in": edge_velocity(seg, end=False), "v_out": edge_velocity(seg, end=True)}
 
 
-def synthetic_clip(T, seed):
+def synthetic_clip(T: int, seed: int) -> np.ndarray:
     """Plausible (T, 76, 3) skeleton in extractor units (image heights, y down). --dry_run only."""
     rng = np.random.default_rng(seed)
     T = max(int(T), 1)

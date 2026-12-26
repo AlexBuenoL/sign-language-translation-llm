@@ -6,7 +6,7 @@ import numpy as np
 from lsc_slt.stitching.config import LEVELS, TIER_ACTIVE
 
 
-def window_jerk(x, fps):
+def window_jerk(x: np.ndarray, fps: float) -> np.ndarray:
     """Jerk magnitude per 4-frame window t..t+3: mean over joints of ||Δ³x|| * fps³ -> (T-3,)."""
     if len(x) < 4:
         return np.zeros(0)
@@ -15,7 +15,7 @@ def window_jerk(x, fps):
     return np.linalg.norm(d3, axis=-1).mean(-1) * fps ** 3
 
 
-def jerk_split(x, labels, fps):
+def jerk_split(x: np.ndarray, labels: np.ndarray, fps: float) -> tuple[np.ndarray, np.ndarray]:
     """(boundary, interior) window jerks. Boundary: the window touches a transition frame (-1) or spans two
     clips; interior: all 4 frames inside one clip. Windows touching an ignored frame (-2) are dropped."""
     j = window_jerk(x, fps)
@@ -27,7 +27,7 @@ def jerk_split(x, labels, fps):
     return j[keep & ~interior], j[keep & interior]
 
 
-def dtw_mje(a, b):
+def dtw_mje(a: np.ndarray, b: np.ndarray) -> float:
     """DTW-MJE: dynamic time warping with a mean-joint-Euclidean frame cost; returns the accumulated cost of
     the optimal path divided by its length (= mean joint error over the aligned frame pairs)."""
     a, b = a.astype(np.float64), b.astype(np.float64)
@@ -54,7 +54,7 @@ def dtw_mje(a, b):
     return float(D[-1, -1] / length)
 
 
-def index_val_clips(manifest):
+def index_val_clips(manifest: dict[str, list[dict]]) -> dict[str, list[dict]]:
     """source_eaf -> active-tier val annotations (only for the real-signing jerk reference; never stitched)."""
     out = defaultdict(list)
     for raw, clips in manifest.items():
@@ -64,7 +64,7 @@ def index_val_clips(manifest):
     return out
 
 
-def gt_labels(row, val_clips, T, fps):
+def gt_labels(row: dict, val_clips: dict[str, list[dict]], T: int, fps: float) -> tuple[np.ndarray, list[str]]:
     """Per-frame labels of a GT sentence from its active-tier annotations: annotation index inside a gloss,
     -1 in gaps between glosses, -2 before the first / after the last gloss. Returns (labels, gloss names)."""
     def frame(ms):
@@ -81,7 +81,7 @@ def gt_labels(row, val_clips, T, fps):
     return lab, [c["raw_gloss"] for c in anns]
 
 
-def text_scores(hyps, refs):
+def text_scores(hyps: list[str], refs: list[str]) -> dict:
     """Corpus BLEU / chrF of decoded T2G strings vs. reference glosses, both lowercased (as in training)."""
     try:
         import sacrebleu
@@ -91,11 +91,13 @@ def text_scores(hyps, refs):
     return {"bleu": round(sacrebleu.corpus_bleu(h, r).score, 2), "chrf": round(sacrebleu.corpus_chrf(h, r).score, 2)}
 
 
-def new_acc():
+def new_acc() -> dict:
+    """Empty accumulator of the per-sentence statistics of one gloss source x mode."""
     return {"b_sum": 0.0, "b_n": 0, "i_sum": 0.0, "i_n": 0, "ratio": [], "dtw": [], "dur": [], "T": [], "n_empty": 0}
 
 
-def add_jerk(acc, b, i):
+def add_jerk(acc: dict, b: np.ndarray, i: np.ndarray) -> None:
+    """Add the boundary (b) and interior (i) window jerks of one sentence."""
     acc["b_sum"] += float(b.sum())
     acc["b_n"] += len(b)
     acc["i_sum"] += float(i.sum())
@@ -104,11 +106,13 @@ def add_jerk(acc, b, i):
         acc["ratio"].append(float(b.mean() / i.mean()))
 
 
-def rnd(v, nd=4):
+def rnd(v: float | None, nd: int = 4) -> float | None:
+    """Rounded float; None stays None."""
     return None if v is None else round(float(v), nd)
 
 
-def jerk_summary(acc):
+def jerk_summary(acc: dict) -> dict:
+    """Boundary / interior jerk and their ratio over all sentences."""
     b = acc["b_sum"] / acc["b_n"] if acc["b_n"] else None
     i = acc["i_sum"] / acc["i_n"] if acc["i_n"] else None
     return {"boundary_jerk_ratio": rnd(b / i) if b is not None and i else None,
@@ -117,7 +121,7 @@ def jerk_summary(acc):
             "n_boundary_windows": acc["b_n"], "n_interior_windows": acc["i_n"]}
 
 
-def mode_summary(acc, raw):
+def mode_summary(acc: dict, raw: dict) -> dict:
     """raw: jerk_summary() of the raw mode of the same gloss source (reference of the *_vs_raw ratios).
     The Butterworth filter also denoises clip interiors, so compare boundary_jerk_vs_raw across modes and
     read interior_jerk_vs_raw as articulation damping."""
@@ -132,7 +136,8 @@ def mode_summary(acc, raw):
     return out
 
 
-def coverage_summary(plans):
+def coverage_summary(plans: list[dict]) -> dict:
+    """Gloss coverage and out-of-vocabulary statistics of the selection plans."""
     covs = [p["coverage"] for p in plans]
     n_tok = sum(len(p["glosses"]) for p in plans)
     n_oov = sum(len(p["oov"]) for p in plans)
@@ -146,7 +151,8 @@ def coverage_summary(plans):
             "top_oov": [[t, why, k] for (t, why), k in top]}
 
 
-def selection_summary(plans):
+def selection_summary(plans: list[dict]) -> dict:
+    """Anchor signers, fallback levels and share of anchor clips of the selection plans."""
     picks = [(p["anchor_signer"], c) for p in plans for c in p["clips"]]
     return {"anchor_signers": dict(Counter(p["anchor_signer"] for p in plans if p["anchor_signer"]).most_common()),
             "pool_levels": {lv: sum(c["level"] == lv for _, c in picks) for lv in LEVELS},

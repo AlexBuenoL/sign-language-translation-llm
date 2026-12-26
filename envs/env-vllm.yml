@@ -1,0 +1,12 @@
+# English -> Catalan translation with vLLM (slurm/synthetic/translate.sh). Kept separate because vLLM pins its own
+# torch. The versions used on the cluster (python included) are not recorded here: take them
+# from `pip freeze`.
+name: env-vllm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - vllm
+      - transformers

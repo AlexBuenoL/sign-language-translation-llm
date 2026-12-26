@@ -20,7 +20,7 @@ def _skeleton_edges():
     return _EDGES
 
 
-def render_gif(path, panels, title, fps_out=12):
+def render_gif(path: str | Path, panels: list[tuple], title: str, fps_out: int = 12) -> None:
     """Side-by-side front projections (x, y) -> animated GIF + PNG of the middle frame.
     panels: list of (name, poses (T, 76, 3), labels (T,), gloss name per label index)."""
     matplotlib.use("Agg")

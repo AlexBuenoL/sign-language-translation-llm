@@ -55,7 +55,7 @@ def sanitize_dirname(raw_gloss: str) -> str:
     return name
 
 
-def extract_time_slots(root):
+def extract_time_slots(root: ET.Element) -> dict[str, int]:
     """Maps ELAN time slot IDs to integer milliseconds (skips unaligned slots)."""
     slots = {}
     for ts in root.iter("TIME_SLOT"):
@@ -65,7 +65,7 @@ def extract_time_slots(root):
     return slots
 
 
-def extract_annotations(root, target_tier, time_slots):
+def extract_annotations(root: ET.Element, target_tier: str, time_slots: dict[str, int]) -> list[dict]:
     """ALIGNABLE_ANNOTATIONs of a tier, with id and real time boundaries."""
     anns = []
     for tier in root.iter("TIER"):
@@ -88,7 +88,7 @@ def extract_annotations(root, target_tier, time_slots):
     return anns
 
 
-def resolve_video(eaf_path: Path, root):
+def resolve_video(eaf_path: Path, root: ET.Element) -> Path | None:
     """Find the video next to the .eaf, ignoring the hardcoded /Volumes/... prefix."""
     stems = []
     desc = root.find(".//MEDIA_DESCRIPTOR")
@@ -111,7 +111,7 @@ def resolve_video(eaf_path: Path, root):
     return None
 
 
-def dedup_two_handed(active, passive):
+def dedup_two_handed(active: list[dict], passive: list[dict]) -> list[dict]:
     """Drop passive annotations duplicating an overlapping active one with the same gloss."""
     by_gloss = defaultdict(list)
     for a in active:
@@ -125,7 +125,7 @@ def dedup_two_handed(active, passive):
     return active + kept
 
 
-def build_split_lookup(jsonl_path):
+def build_split_lookup(jsonl_path: str | Path) -> dict[str, list[tuple[int, int, str]]]:
     """Per-file list of (start_ms, end_ms, split) sentence spans, reproducing the
     80/10/10 train_test_split(random_state=42) of t2g/train_m2m.py (index-based,
     so it only depends on the number of lines in t2g_dataset.jsonl)."""
@@ -148,7 +148,7 @@ def build_split_lookup(jsonl_path):
     return spans
 
 
-def assign_split(spans, file_name, start_ms, end_ms):
+def assign_split(spans: dict[str, list[tuple[int, int, str]]], file_name: str, start_ms: int, end_ms: int) -> str:
     """Same rule as t2g/prepare_dataset.py: gloss midpoint inside a Traducció span."""
     mid = (start_ms + end_ms) / 2
     for s, e, split in spans.get(file_name, []):
@@ -177,7 +177,7 @@ def _encoder_works(enc):
     return subprocess.run(cmd, capture_output=True, text=True).returncode == 0
 
 
-def pick_encoder(requested=None):
+def pick_encoder(requested: str | None = None) -> str:
     """Return the first encoder that actually works in the ffmpeg found in PATH."""
     path = shutil.which("ffmpeg")
     ver = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.splitlines()
@@ -192,7 +192,7 @@ def pick_encoder(requested=None):
              "`conda install -c conda-forge 'ffmpeg=*=gpl*' x264`.")
 
 
-def cut_clip(job):
+def cut_clip(job: tuple) -> tuple[str, bool, str]:
     """Re-encode [start_ms, end_ms] of a video (frame-accurate, no stream copy)."""
     video, out_path, start_ms, end_ms, overwrite, encoder = job
     out = Path(out_path)
@@ -227,7 +227,7 @@ def cut_clip(job):
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", default=DATA_DIR)
     ap.add_argument("--base_dir", default=BASE_DIR,

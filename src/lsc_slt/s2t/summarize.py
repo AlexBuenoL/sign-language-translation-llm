@@ -34,28 +34,33 @@ DEFAULT_RUNS = ["baseline_qwen_st2", "q07_1.5b_conv_rel_meddialog50k_pretrain", 
 REAL_TRAIN = "data/train_gt_poses.json"
 
 
-def read_json(p):
+def read_json(p: Path) -> dict | list | None:
+    """Parsed JSON file, or None if it does not exist."""
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
-def read_jsonl(p):
+def read_jsonl(p: Path) -> list[dict]:
+    """Rows of a JSON-lines file ([] if it does not exist)."""
     if not p.exists():
         return []
     return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def norm(t):
+def norm(t: str) -> str:
+    """Lowercased text with collapsed whitespace, for verbatim-copy checks."""
     return " ".join(t.lower().split())
 
 
-def manifest_texts(base, rel, cache):
+def manifest_texts(base: str | Path, rel: str, cache: dict) -> set[str] | None:
+    """Normalized sentences of a training manifest (cached); None if the file is missing."""
     if rel not in cache:
         rows = read_json(Path(base) / rel)
         cache[rel] = {norm(r["ca"]) for r in rows} if rows else None
     return cache[rel]
 
 
-def collect(base, run, cache):
+def collect(base: str | Path, run: str, cache: dict) -> dict:
+    """One run directory -> table row: composition, best epoch, metrics and memorisation diagnostics."""
     d = Path(base) / "models" / run
     res = read_json(d / "results.json")
     r = {"run": run, "status": "done" if res else ("partial" if (d / "train_log.jsonl").exists() else "missing")}
@@ -94,13 +99,15 @@ def collect(base, run, cache):
     return r
 
 
-def fmt(v, spec=".2f", w=6):
+def fmt(v: float | int | None, spec: str = ".2f", w: int = 6) -> str:
+    """Right-aligned table cell ('-' for None)."""
     if v is None:
         return "-".rjust(w)
     return format(v, spec).rjust(w)
 
 
-def print_table(rows):
+def print_table(rows: list[dict]) -> None:
+    """Print the summary table with its column notes."""
     head = (f"{'run':<42} {'K':>3} {'real%':>6} {'rows':>7} {'best/ran':>8} {'realExp':>7} {'minLoss@ep':>10} "
             f"{'valBLEU':>7} {'valChrF':>7} {'tstBLEU':>7} {'tstChrF':>7} {'tstLoss':>7} {'dist':>5} {'inReal':>6} "
             f"{'inSyn':>5}")
@@ -121,7 +128,8 @@ def print_table(rows):
           "synthetic training sentences; single seed: BLEU differences < ~1 are within seed noise")
 
 
-def write_tsv(rows, path):
+def write_tsv(rows: list[dict], path: Path) -> None:
+    """Write the summary rows as a TSV file."""
     cols = ["run", "status", "K", "real_frac", "rows", "init_from", "best_epoch", "epochs_run", "real_exposures",
             "min_val_loss", "min_loss_epoch", "val_bleu", "val_chrf", "test_bleu", "test_chrf", "test_loss", "dist",
             "in_real", "in_syn"]
@@ -132,7 +140,8 @@ def write_tsv(rows, path):
             f.write("\t".join("" if r.get(c) is None else str(r.get(c)) for c in cols) + "\n")
 
 
-def summarize(base, runs):
+def summarize(base: str | Path, runs: list[str]) -> list[dict]:
+    """Table of all runs on stdout + models/s2t_runs_summary.tsv."""
     cache = {}
     rows = [collect(base, run, cache) for run in runs]
     print_table(rows)
@@ -142,7 +151,7 @@ def summarize(base, runs):
     return rows
 
 
-def summarize_decoding(base, runs):
+def summarize_decoding(base: str | Path, runs: list[str]) -> list[dict]:
     """decoding_grid.json per run: plain beam ('base') vs the setting selected on val."""
     head = (f"{'run':<42} {'selected':<10} | {'base val':>8} {'sel val':>8} {'d':>6} | {'base tst':>8} {'sel tst':>8} "
             f"{'d':>6} | {'tst chrF':>13} | {'loops tst':>9} | {'len tst':>11}")
@@ -179,7 +188,8 @@ def summarize_decoding(base, runs):
     return out
 
 
-def dry_run():
+def dry_run() -> None:
+    """Check the tables on two fake run directories."""
     tmp = Path(tempfile.mkdtemp(prefix="s2t_summary_dry_"))
     try:
         (tmp / "data").mkdir()
@@ -215,7 +225,7 @@ def dry_run():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--runs", nargs="+", default=DEFAULT_RUNS)

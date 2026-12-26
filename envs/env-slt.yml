@@ -1,0 +1,27 @@
+# Main environment: T2G, stitching, synthetic generation, Sign2Text, report. Used by every slurm/ wrapper
+# except slurm/poses/ (env-pose) and slurm/synthetic/translate.sh (env-vllm).
+# Exact versions are known only for python, torch and transformers; pin the rest from `pip freeze` on the cluster.
+# The GPU driver supports CUDA up to 12.8, so torch must come from the cu128 index.
+name: env-slt
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      - torch==2.11.0+cu128
+      - transformers==5.19.0
+      - accelerate
+      - peft
+      - sentencepiece
+      - datasets
+      - evaluate
+      - sacrebleu
+      - scikit-learn
+      - numpy
+      - scipy
+      - matplotlib
+      - pillow
+      - nltk
+      - pytest

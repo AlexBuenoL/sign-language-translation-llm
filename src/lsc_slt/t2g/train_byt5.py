@@ -3,8 +3,11 @@ Stage 2: fine-tune ByT5-base for Text-to-Gloss (Catalan -> clean LSC glosses) ->
 
 Usage (cluster):  sbatch slurm/t2g/train_byt5.sh
 """
+from __future__ import annotations
+
 import logging
 import sys
+from typing import TYPE_CHECKING
 
 import evaluate
 import numpy as np
@@ -21,6 +24,9 @@ from transformers import (
 from lsc_slt.t2g.data import load_dataset, split_dataset
 from lsc_slt.utils.paths import BASE_DIR
 
+if TYPE_CHECKING:
+    from transformers import PreTrainedTokenizerBase
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -29,61 +35,62 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def preprocess_function(examples, tokenizer):
+def preprocess_function(examples: dict, tokenizer: PreTrainedTokenizerBase) -> dict:
+    """Tokenize the prefixed source and the gloss sequence."""
     prefix = "tradueix català a LSC: "
     inputs = [prefix + text for text in examples["ca"]]
     targets = [gloss for gloss in examples["lsc"]]
-    
+
     model_inputs = tokenizer(
         inputs, max_length=512, truncation=True, padding=False
     )
-    
+
     labels = tokenizer(
         text_target=targets, max_length=512, truncation=True, padding=False
     )
-    
+
     model_inputs["labels"] = labels["input_ids"]
     return model_inputs
 
 
-def main():
+def main() -> None:
     torch.manual_seed(42)
     logger.info("Script started. Loading dataset...")
-    
+
     # 1. Load dataset
     JSONL_PATH = f"{BASE_DIR}/data/t2g_dataset.jsonl"
     OUTPUT_DIR = f"{BASE_DIR}/models/byt5_t2g"
-    
+
     texts, glosses = load_dataset(JSONL_PATH)
     logger.info(f"Loaded {len(texts)} sentence pairs. Splitting data...")
-    
+
     # 2. Train / Val / Test Split (80 / 10 / 10)
     raw_datasets = split_dataset(texts, glosses)
-    
+
     logger.info("Initializing ByT5 model and tokenizer...")
-    
+
     # 3. Initialize model and tokenizer
     MODEL_NAME = "google/byt5-base"
     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
     model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_NAME)
-    
+
     # 4. Tokenization
     logger.info("Tokenizing datasets...")
     tokenized_datasets = {
         split: raw_datasets[split].map(
-            preprocess_function, 
-            batched=True, 
+            preprocess_function,
+            batched=True,
             remove_columns=["ca", "lsc"],
             fn_kwargs={"tokenizer": tokenizer}
         )
         for split in raw_datasets
     }
-    
+
     # 5. Evaluation Metrics
     logger.info("Loading evaluation metrics...")
     sacrebleu_metric = evaluate.load("sacrebleu")
     chrf_metric = evaluate.load("chrf")
-    
+
     def compute_metrics(eval_preds):
         preds, labels = eval_preds
         if isinstance(preds, tuple):
@@ -93,7 +100,7 @@ def main():
         # Sanitize predictions to prevent out-of-range character decoding errors.
         # Clip any hallucinated IDs to 0 (pad token).
         preds = np.where((preds >= 0) & (preds < len(tokenizer)), preds, tokenizer.pad_token_id)
-        
+
         decoded_preds = tokenizer.batch_decode(preds, skip_special_tokens=True)
         decoded_labels = tokenizer.batch_decode(labels, skip_special_tokens=True)
 
@@ -117,7 +124,7 @@ def main():
             "chrf": round(chrf_res["score"], 4),
             "exact_match": round(exact_matches * 100, 4),
         }
-    
+
     # 6. Training arguments config
     logger.info("Configuring training arguments...")
     training_args = Seq2SeqTrainingArguments(
@@ -134,7 +141,7 @@ def main():
         predict_with_generate=True,
         generation_max_length=512,
         generation_num_beams=8,
-        fp16=False, 
+        fp16=False,
         bf16=torch.cuda.is_bf16_supported(),
         logging_steps=10,
         load_best_model_at_end=True,
@@ -142,9 +149,9 @@ def main():
         greater_is_better=True,
         report_to="none"
     )
-    
+
     data_collator = DataCollatorForSeq2Seq(tokenizer, model=model)
-    
+
     trainer = Seq2SeqTrainer(
         model=model,
         args=training_args,
@@ -155,11 +162,11 @@ def main():
         compute_metrics=compute_metrics,
         callbacks=[EarlyStoppingCallback(early_stopping_patience=5)]
     )
-    
+
     # 7. Model training
     logger.info("Starting ByT5 training loop...")
     trainer.train()
-    
+
     # 8. Test set eval
     logger.info("Evaluating on test set...")
     test_results = trainer.predict(tokenized_datasets["test"])

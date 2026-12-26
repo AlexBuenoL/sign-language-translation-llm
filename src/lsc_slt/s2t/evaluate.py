@@ -25,12 +25,16 @@ Usage (cluster, normally chained by the slurm/s2t/*.sh scripts):
 Local check:
   python -m lsc_slt.s2t.evaluate --dry_run      (= s2t/train.py --dry_run --dry_run_pipeline: fake data, tiny backbone)
 """
+from __future__ import annotations
+
 import argparse
 import gc
 import json
 import logging
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -41,6 +45,9 @@ from lsc_slt.s2t.metrics import output_stats, text_metrics
 from lsc_slt.s2t.runtime import autocast, quiet_http_logs, setup_logging, to_device
 from lsc_slt.utils.paths import BASE_DIR
 
+if TYPE_CHECKING:
+    from torch.utils.data import DataLoader
+
 logger = logging.getLogger("s2t")
 
 
@@ -50,12 +57,15 @@ DECODING_GRID = [("base", 0, 1.0), ("nr3", 3, 1.0), ("nr4", 4, 1.0), ("rp1.1", 0
                  ("nr3_rp1.1", 3, 1.1)]
 
 
-def gen_kwargs_of(no_repeat_ngram_size=0, repetition_penalty=1.0):
+def gen_kwargs_of(no_repeat_ngram_size: int = 0, repetition_penalty: float = 1.0) -> dict:
+    """Decoding options of model.generate, with normalized types (they are stored in the results files)."""
     return {"no_repeat_ngram_size": int(no_repeat_ngram_size), "repetition_penalty": float(repetition_penalty)}
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, bf16, num_beams, compute_loss=True, max_new_tokens=None, gen_kwargs=None):
+def evaluate(model: sm.S2TBase, loader: DataLoader, device: torch.device, bf16: bool, num_beams: int,
+             compute_loss: bool = True, max_new_tokens: int | None = None,
+             gen_kwargs: dict | None = None) -> tuple[dict, list[dict]]:
     """Teacher-forced loss (mean over batches) + decoded hypotheses -> metrics, rows.
     gen_kwargs: decoding options of model.generate (no_repeat_ngram_size, repetition_penalty)."""
     model.eval()
@@ -74,13 +84,15 @@ def evaluate(model, loader, device, bf16, num_beams, compute_loss=True, max_new_
     return metrics, rows
 
 
-def write_jsonl(path, rows):
+def write_jsonl(path: Path, rows: list[dict]) -> None:
+    """One JSON object per line, UTF-8."""
     with open(path, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-def load_for_eval(ckpt_dir, no_bf16=False):
+def load_for_eval(ckpt_dir: str | Path,
+                  no_bf16: bool = False) -> tuple[sm.S2TBase, dict, torch.device, bool, dict | None]:
     """Checkpoint -> (model, cfg, device, bf16, norm_info), with the checkpoint's norm_stats.pt applied."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     bf16 = (not no_bf16) and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
@@ -93,7 +105,8 @@ def load_for_eval(ckpt_dir, no_bf16=False):
     return model, cfg, device, bf16, norm_info
 
 
-def eval_loaders(cfg, base_dir, splits, eval_batch_size, num_workers, seed, max_samples=None):
+def eval_loaders(cfg: dict, base_dir: str | Path, splits: Sequence[str], eval_batch_size: int, num_workers: int,
+                 seed: int, max_samples: int | None = None) -> dict[str, DataLoader]:
     """Real val / test loaders with the checkpoint's own feature mode / frame cap (s2t_config.json)."""
     max_frames = cfg.get("max_pose_frames", 512)
     features = cfg.get("features", "canonical")           # the checkpoint's feature mode, not a CLI default
@@ -113,9 +126,10 @@ def _free(model):
     torch.cuda.empty_cache()
 
 
-def evaluate_checkpoint(ckpt_dir, base_dir, splits=("val",), num_beams=5, eval_batch_size=16, num_workers=2,
-                        seed=42, no_bf16=False, max_samples=None, results_name="results.json", gen_kwargs=None,
-                        tag=""):
+def evaluate_checkpoint(ckpt_dir: str | Path, base_dir: str | Path, splits: Sequence[str] = ("val",),
+                        num_beams: int = 5, eval_batch_size: int = 16, num_workers: int = 2, seed: int = 42,
+                        no_bf16: bool = False, max_samples: int | None = None, results_name: str = "results.json",
+                        gen_kwargs: dict | None = None, tag: str = "") -> dict:
     """Reload a saved checkpoint, decode the REAL val / test split(s) -> <ckpt>/<split>_predictions_beam<N>[_<tag>].jsonl
     + <ckpt>/<results_name>. Uses the checkpoint's own feature mode / frame cap (s2t_config.json), and with
     standardization its norm_stats.pt (shared by final_eval and s2t/evaluate.py). gen_kwargs: decoding options."""
@@ -137,8 +151,9 @@ def evaluate_checkpoint(ckpt_dir, base_dir, splits=("val",), num_beams=5, eval_b
     return results
 
 
-def decoding_grid(ckpt_dir, base_dir, configs=DECODING_GRID, num_beams=5, eval_batch_size=16, num_workers=2, seed=42,
-                  no_bf16=False, max_samples=None, out_name="decoding_grid.json"):
+def decoding_grid(ckpt_dir: str | Path, base_dir: str | Path, configs: list[tuple[str, int, float]] = DECODING_GRID,
+                  num_beams: int = 5, eval_batch_size: int = 16, num_workers: int = 2, seed: int = 42,
+                  no_bf16: bool = False, max_samples: int | None = None, out_name: str = "decoding_grid.json") -> dict:
     """Decode real val + test with every decoding setting in configs (model loaded once). The setting is SELECTED
     ON VAL ONLY (BLEU, ties -> chrF); test is decoded for every setting but only reported.
     -> <ckpt>/<out_name> + <ckpt>/{val,test}_predictions_beam<N>_dec-<name>.jsonl. results.json is not touched."""
@@ -191,7 +206,8 @@ def decoding_grid(ckpt_dir, base_dir, configs=DECODING_GRID, num_beams=5, eval_b
 # --------------------------------------------------------------------------- #
 # Command line
 # --------------------------------------------------------------------------- #
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Evaluation options."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--checkpoint", default=None, help="checkpoint directory (relative to base_dir or absolute)")
@@ -225,7 +241,8 @@ def parse_args(argv=None):
     return args
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> dict | None:
+    """Evaluate one checkpoint (or run the dry run) -> the results dict."""
     setup_logging()
     args = parse_args(argv)
     quiet_http_logs()
@@ -255,6 +272,11 @@ def main(argv=None):
     summary = "  ".join(f"{s}: BLEU {res[s]['bleu']:.2f} chrF {res[s]['chrf']:.2f}" for s in args.splits)
     logger.info(f"RESULT {ck.name} (epoch {res.get('epoch')}): {summary} -> {ck / args.results_name}")
     return res
+
+
+def cli() -> None:
+    """Console-script entry point: main() returns the results, which a script would report as a failure."""
+    main()
 
 
 if __name__ == "__main__":

@@ -29,44 +29,44 @@ logger = logging.getLogger(__name__)
 
 
 
-def main():
+def main() -> None:
     torch.manual_seed(42)
     print("Script started. Loading dataset...")
-    
+
     # 1. Load dataset and gloss vocabulary mapping
     JSONL_PATH = f"{BASE_DIR}/data/t2g_dataset.jsonl"
     MODEL_PATH = f"{BASE_DIR}/models/m2m_t2g/checkpoint-3640"
-    
+
     texts, glosses = load_dataset(JSONL_PATH)
     print(f"Loaded {len(texts)} sentence pairs. Splitting data...")
-    
+
     # 2. Train / Val / Test Split (80 / 10 / 10)
     raw_datasets = split_dataset(texts, glosses)
-    
+
     print("Initializing M2M model and tokenizer...")
-    
+
     # 3. Initialize model and tokenizer
     tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
     model = AutoModelForSeq2SeqLM.from_pretrained(MODEL_PATH)
     model.generation_config.forced_bos_token_id = None
-    
+
     # 4. Tokenization
     print("Tokenizing datasets...")
     tokenized_datasets = {
         split: raw_datasets[split].map(
-            preprocess_function, 
-            batched=True, 
+            preprocess_function,
+            batched=True,
             remove_columns=["ca", "lsc"],
             fn_kwargs={"tokenizer": tokenizer}
         )
         for split in raw_datasets
     }
-    
+
     # 5. Evaluation Metrics
     print("Loading evaluation metrics...")
     sacrebleu_metric = evaluate.load("sacrebleu")
     chrf_metric = evaluate.load("chrf")
-    
+
     def compute_metrics(eval_preds):
         preds, labels = eval_preds
         if isinstance(preds, tuple):
@@ -96,10 +96,10 @@ def main():
             "chrf": round(chrf_res["score"], 4),
             "exact_match": round(exact_matches * 100, 4),
         }
-    
+
     # 8. Test set eval
     print("Evaluating on test set...")
-    
+
     data_collator = DataCollatorForSeq2Seq(
         tokenizer=tokenizer,
         model=model,

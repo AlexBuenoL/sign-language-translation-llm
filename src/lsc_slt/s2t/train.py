@@ -6,6 +6,7 @@ documented in lsc_slt.s2t.args and printed by --help.
 Usage (cluster):  sbatch slurm/s2t/train.sh --backbone qwen --pose_encoder conv1d_mlp --train_data real
 Local check:      python -m lsc_slt.s2t.train --dry_run --backbone {byt5,qwen}
 """
+import argparse
 import gc
 import json
 import logging
@@ -40,7 +41,7 @@ from lsc_slt.s2t.runtime import autocast, quiet_http_logs, seed_all, setup_loggi
 logger = logging.getLogger("s2t")
 
 
-def train(args):
+def train(args: argparse.Namespace) -> dict | None:
     """Train; the val-best checkpoint goes to <out>/. Evaluation once per epoch (default) or every
     --eval_every_samples samples; after every evaluation the resume state is written to <out>/last/, so a job
     killed by the time limit continues where it stopped when the same command is run again. A finished run writes
@@ -244,14 +245,14 @@ def train(args):
     return done
 
 
-def final_eval(args):
+def final_eval(args: argparse.Namespace) -> dict:
     """Reload the best checkpoint; decode val (+ test) with --final_num_beams -> results.json + predictions."""
     return evaluate_checkpoint(args.output_dir, args.base_dir, ["val", "test"] if args.eval_test else ["val"],
                                args.final_num_beams, args.eval_batch_size, args.num_workers, args.seed, args.no_bf16,
                                max_samples=args.max_samples)
 
 
-def main():
+def main() -> None:
     setup_logging()
     args = parse_args()
     quiet_http_logs()

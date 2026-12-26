@@ -1,7 +1,10 @@
 """T2G predictions for the synthetic sentences: append-only JSONL cache (resumable by id) and the batched decoder."""
+import argparse
 import json
 import sys
 import time
+from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 
@@ -12,7 +15,7 @@ CACHE_KEYS = ("ckpt", "num_beams", "max_new_tokens")   # decoding settings a cac
 HALF_CHECK_N = 32                                       # sentences decoded in fp32 vs. half once, as a sanity check
 
 
-def read_cache(path):
+def read_cache(path: Path) -> dict[str, dict]:
     """id -> record (the last line wins for a repeated id). A truncated/corrupt tail (job killed mid-write) is cut
     off the file, as in synthetic/translate.py's read_done_ids."""
     cache = {}
@@ -36,7 +39,7 @@ def read_cache(path):
     return cache
 
 
-def check_cache_meta(meta_path, want, cache_nonempty):
+def check_cache_meta(meta_path: Path, want: dict, cache_nonempty: bool) -> None:
     """Exit if the cache was decoded with another checkpoint / beam size / length limit."""
     if meta_path.exists():
         have = load_json(meta_path)
@@ -48,7 +51,8 @@ def check_cache_meta(meta_path, want, cache_nonempty):
         print(f"WARNING: cache without {meta_path.name}; assuming it was decoded with {want}")
 
 
-def ensure_cache_meta(meta_path, want, dtype):
+def ensure_cache_meta(meta_path: Path, want: dict, dtype: str) -> None:
+    """Record the decoding settings next to a new cache; warn if an existing one used another dtype."""
     if meta_path.exists():
         have = load_json(meta_path).get("dtype")
         if have != dtype:
@@ -59,7 +63,8 @@ def ensure_cache_meta(meta_path, want, dtype):
                                     ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def resolve_dtype(name, torch, device):
+def resolve_dtype(name: str, torch: ModuleType, device: str) -> str:
+    """--dtype -> 'bf16', 'fp16' or 'fp32' for this device."""
     if not str(device).startswith("cuda"):
         if name not in ("auto", "fp32"):
             print(f"WARNING: --dtype {name} on {device}; using fp32")
@@ -73,7 +78,7 @@ class T2GDecoder:
     """Batched M2M100 T2G (t2g.inference.T2G: src_lang 'ca', forced BOS '__lsc__') in half precision, length-sorted
     batches. rows -> raw decoded (lowercase) gloss strings, in input order."""
 
-    def __init__(self, ckpt, args):
+    def __init__(self, ckpt: str | Path, args: argparse.Namespace):
         import torch
         self.torch = torch
         self.t2g = T2G(ckpt, num_beams=args.num_beams, batch_size=args.batch_size,

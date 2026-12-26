@@ -1,5 +1,8 @@
 """Report sections: each one builds its tables / figures and appends to the markdown page and the JSON report."""
+from __future__ import annotations
+
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 
@@ -18,16 +21,18 @@ from lsc_slt.reporting.runs import (
     PRE50K,
     SCALING,
     SWEEP,
+    Run,
     fmt,
     fmt_msd,
     get,
     mean_sd,
     read_json,
 )
-from lsc_slt.reporting.stats import align, bootstrap, ci, paired
+from lsc_slt.reporting.stats import Scorer, align, bootstrap, ci, paired
 
 
-def select_final(runs, override=None):
+def select_final(runs: dict[str, Run],
+                 override: str | None = None) -> tuple[str | None, list[tuple[str, float, float]]]:
     """Best Stage-2 val BLEU (val-selected decoding; ties chrF) among the full-MedDialog candidates."""
     rows = []
     for name in CANDIDATES:
@@ -44,7 +49,8 @@ def select_final(runs, override=None):
     return max(rows, key=lambda t: (t[1], t[2]))[0], rows
 
 
-def seed_group(runs, names):
+def seed_group(runs: dict[str, Run], names: list[str]) -> dict:
+    """Mean ± sd of val / test BLEU and chrF over the finished seed replicates of one configuration."""
     rs = [runs[n] for n in names if runs[n].ok]
     out = {}
     for split in ("val", "test"):
@@ -54,7 +60,8 @@ def seed_group(runs, names):
     return out
 
 
-def main_section(runs, final, scorer, n_boot, out, md, report, plt, figures):
+def main_section(runs: dict[str, Run], final: str | None, scorer: Scorer | None, n_boot: int, out: Path, md: list[str],
+                 report: dict, plt: ModuleType | None, figures: list[str]) -> tuple | None:
     """Main systems table + figure + significance."""
     systems = [("Real only (baseline)", BASELINE, "LSC-UPF 2,228"),
                ("Real only, 22x upsampled (control)", CONTROL, "LSC-UPF x22"),
@@ -155,7 +162,9 @@ def main_section(runs, final, scorer, n_boot, out, md, report, plt, figures):
     return hyps, refs
 
 
-def scaling_section(runs, base, out, md, report, plt, figures):
+def scaling_section(runs: dict[str, Run], base: str | Path, out: Path, md: list[str], report: dict,
+                    plt: ModuleType | None, figures: list[str]) -> None:
+    """Stage-2 val / test scores vs. the number of synthetic Stage-1 rows (best Stage-1 checkpoint of every size)."""
     rows, data = [], []
     n_all = None
     funnel = read_json(Path(base) / FUNNELS[0])
@@ -205,7 +214,8 @@ def scaling_section(runs, base, out, md, report, plt, figures):
                  figures)
 
 
-def length_section(runs, out, md, report, plt, figures):
+def length_section(runs: dict[str, Run], out: Path, md: list[str], report: dict, plt: ModuleType | None,
+                   figures: list[str]) -> None:
     """Full run: Stage-2 result vs the Stage-1 milestone it starts from."""
     s1 = runs[FULL_S1]
     by_ms = {}
@@ -253,7 +263,7 @@ def length_section(runs, out, md, report, plt, figures):
                  figures)
 
 
-def curves_section(runs, out, report, plt, figures):
+def curves_section(runs: dict[str, Run], out: Path, report: dict, plt: ModuleType | None, figures: list[str]) -> None:
     """Stage-1 val curves per data size (sample axis) and Stage-2 val BLEU per epoch."""
     if not plt:
         return
@@ -294,7 +304,9 @@ def curves_section(runs, out, report, plt, figures):
                  figures)
 
 
-def sweep_section(runs, out, md, report, plt, figures):
+def sweep_section(runs: dict[str, Run], out: Path, md: list[str], report: dict, plt: ModuleType | None,
+                  figures: list[str]) -> None:
+    """Joint training: scores vs. --real_upsample K, with plain beam search and with the val-selected decoding."""
     rows, data = [], []
     for k, n in SWEEP.items():
         r = runs[n]
@@ -335,7 +347,10 @@ def sweep_section(runs, out, md, report, plt, figures):
                  [[d["K"], d["real_fraction"], d["plain_test_bleu"], d["sel_test_bleu"]] for d in data], figures)
 
 
-def decoding_section(runs, final, out, md, report, plt, figures):
+def decoding_section(runs: dict[str, Run], final: str | None, out: Path, md: list[str], report: dict,
+                     plt: ModuleType | None, figures: list[str]) -> None:
+    """Test BLEU, looped outputs and length ratio of the main systems: plain beam search vs. the val-selected
+    decoding."""
     names = [("Baseline", BASELINE), ("Real only 22x", CONTROL), ("Joint 50k", JOINT50K), ("Two-stage 50k", FT50K),
              ("Two-stage all (final)", final)]
     rows, data = [], []
@@ -378,7 +393,10 @@ def decoding_section(runs, final, out, md, report, plt, figures):
                   for d in data], figures)
 
 
-def bucket_section(scorer, hyps, refs, runs, final, out, md, report, plt, figures):
+def bucket_section(scorer: Scorer | None, hyps: dict[str, list[str]], refs: list[str], runs: dict[str, Run],
+                   final: str | None, out: Path, md: list[str], report: dict, plt: ModuleType | None,
+                   figures: list[str]) -> None:
+    """Test chrF by reference length (quartile buckets)."""
     systems = [(n, lab) for n, lab in ((BASELINE, "Baseline"), (FT50K, "Two-stage 50k"), (final, "Two-stage all"))
                if n in hyps]
     if not systems or not scorer:
@@ -415,7 +433,9 @@ def bucket_section(scorer, hyps, refs, runs, final, out, md, report, plt, figure
                  [[d["bucket"], d["n"]] + [d[n] for n, _ in systems] for d in data], figures)
 
 
-def examples_section(scorer, hyps, refs, final, out, md, report, k=10):
+def examples_section(scorer: Scorer | None, hyps: dict[str, list[str]], refs: list[str], final: str | None, out: Path,
+                     md: list[str], report: dict, k: int = 10) -> None:
+    """Up to k test sentences: largest gains over the baseline, typical ones, largest losses, lowest scores."""
     if not scorer or not final or final not in hyps or BASELINE not in hyps:
         return
     from sacrebleu.metrics import CHRF
@@ -438,7 +458,8 @@ def examples_section(scorer, hyps, refs, final, out, md, report, k=10):
     report["examples"] = rows[:k]
 
 
-def funnel_section(base, out, md, report):
+def funnel_section(base: str | Path, out: Path, md: list[str], report: dict) -> None:
+    """How many MedDialog sentences each filter of the synthetic-data stage keeps (the *.funnel.json files)."""
     rows = []
     for rel in FUNNELS:
         f = read_json(Path(base) / rel)

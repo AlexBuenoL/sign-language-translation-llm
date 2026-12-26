@@ -44,8 +44,10 @@ def _fake_hyps(rng, refs, quality, loop=0):
     return out
 
 
-def write_fake_run(base, name, rng, refs, quality, scorer, extra_cfg=None, log=None, done=None, grid=True,
-                   loop_plain=3):
+def write_fake_run(base: str | Path, name: str, rng: np.random.Generator, refs: dict[str, list[str]], quality: float,
+                   scorer: Scorer, extra_cfg: dict | None = None, log: list[dict] | None = None,
+                   done: dict | None = None, grid: bool = True, loop_plain: int = 3) -> None:
+    """Fake models/<name>/ directory whose hypotheses keep a share `quality` of the reference words."""
     d = Path(base) / "models" / name
     d.mkdir(parents=True, exist_ok=True)
     res = {"checkpoint": str(d), "epoch": 5, "num_beams": 5}
@@ -80,7 +82,8 @@ def write_fake_run(base, name, rng, refs, quality, scorer, extra_cfg=None, log=N
         (d / "train_done.json").write_text(json.dumps(done), encoding="utf-8")
 
 
-def dry_run(n_boot=200):
+def dry_run(n_boot: int = 200) -> None:
+    """Build the whole report on fake runs and check the val-only selection, the tables and the figures."""
     rng = np.random.default_rng(0)
     scorer = Scorer()
     tmp = Path(tempfile.mkdtemp(prefix="thesis_report_dry_"))

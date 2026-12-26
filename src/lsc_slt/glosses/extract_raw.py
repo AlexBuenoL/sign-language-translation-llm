@@ -10,7 +10,8 @@ from pathlib import Path
 from lsc_slt.utils.paths import BASE_DIR, LSC_UPF_DIR
 
 
-def extract_unique_glosses(raw_dir):
+def extract_unique_glosses(raw_dir: str | Path) -> list[str]:
+    """Sorted unique annotation values of both gloss tiers over every .eaf file below raw_dir."""
     raw_path = Path(raw_dir)
     eaf_files = list(raw_path.rglob("*.eaf"))
 
@@ -44,7 +45,7 @@ def extract_unique_glosses(raw_dir):
     return sorted_glosses
 
 
-def main():
+def main() -> None:
     output_file = f"{BASE_DIR}/raw_glosses.json"
     Path(output_file).parent.mkdir(parents=True, exist_ok=True)
 

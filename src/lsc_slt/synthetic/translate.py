@@ -16,14 +16,20 @@ they count as done; the downstream stage filters them.
     python -m lsc_slt.synthetic.translate --max_samples 2000             # benchmark / smoke test
     sbatch --array=0-3 slurm/synthetic/translate.sh --num_shards 4      # 4 parallel 2-GPU jobs
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import re
 import tempfile
 import time
+from typing import TYPE_CHECKING
 
 from lsc_slt.utils.paths import BASE_DIR
+
+if TYPE_CHECKING:
+    from transformers import PreTrainedTokenizerBase
 
 MODEL = "BSC-LT/salamandraTA-7b-instruct"
 USER_TEMPLATE = "Translate the following text from English into Catalan.\nEnglish: {en} \nCatalan: "  # trailing spaces are required
@@ -40,23 +46,28 @@ BUILTIN_SAMPLES = [
 ]
 
 
-def build_messages(en):
+def build_messages(en: str) -> list[dict[str, str]]:
+    """Chat messages of the SalamandraTA translation prompt."""
     return [{"role": "system", "content": ""}, {"role": "user", "content": USER_TEMPLATE.format(en=en)}]
 
 
-def build_prompt(tokenizer, en):
+def build_prompt(tokenizer: PreTrainedTokenizerBase | StandInTokenizer, en: str) -> str:
+    """Rendered chat prompt of one sentence."""
     return tokenizer.apply_chat_template(build_messages(en), tokenize=False, add_generation_prompt=True)
 
 
 class StandInTokenizer:
     """ChatML rendering for --dry_run when the real tokenizer is not available (display only)."""
-    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+    def apply_chat_template(self, messages: list[dict[str, str]], tokenize: bool = False,
+                            add_generation_prompt: bool = True) -> str:
+        """ChatML text, as rendered by the real tokenizer."""
         assert not tokenize
         s = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
         return s + ("<|im_start|>assistant\n" if add_generation_prompt else "")
 
 
-def load_rows(path):
+def load_rows(path: str) -> list[dict]:
+    """Rows of the English sentence file."""
     rows = []
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -65,16 +76,18 @@ def load_rows(path):
     return rows
 
 
-def select_shard(rows, num_shards, shard_id):
+def select_shard(rows: list[dict], num_shards: int, shard_id: int) -> list[dict]:
+    """Every num_shards-th row, starting at shard_id."""
     assert num_shards >= 1 and 0 <= shard_id < num_shards, f"bad shard {shard_id}/{num_shards}"
     return [r for i, r in enumerate(rows) if i % num_shards == shard_id]
 
 
-def clean_ca(text):
+def clean_ca(text: str) -> str:
+    """Translation with collapsed whitespace."""
     return re.sub(r"\s+", " ", text).strip()
 
 
-def read_done_ids(path):
+def read_done_ids(path: str) -> set[str]:
     """Ids already in `path`. A truncated/corrupt last line (killed mid-write) is cut off the file."""
     done = set()
     if not os.path.exists(path):
@@ -96,14 +109,16 @@ def read_done_ids(path):
     return done
 
 
-def append_records(path, records):
+def append_records(path: str, records: list[dict]) -> None:
+    """Append JSON lines and fsync, so a crash loses at most the current chunk."""
     with open(path, "a", encoding="utf-8") as f:
         f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
         f.flush()
         os.fsync(f.fileno())
 
 
-def dry_run(args):
+def dry_run(args: argparse.Namespace) -> None:
+    """Print the prompts of 5 sentences and check sharding and resume; no model is loaded."""
     try:  # real tokenizer if transformers + cached/hub access happen to be available
         from transformers import AutoTokenizer
         tok = AutoTokenizer.from_pretrained(args.model)
@@ -151,7 +166,7 @@ def dry_run(args):
     print("\nDRY RUN OK (no model loaded, nothing written)")
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--input", default=None, help="default: <base_dir>/data/meddialog_en_sentences.jsonl")

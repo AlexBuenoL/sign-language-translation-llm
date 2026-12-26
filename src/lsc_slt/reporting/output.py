@@ -1,5 +1,15 @@
 """Tables (.tex / .md / .csv) and figures (.pdf / .png, each with a CSV twin)."""
+from __future__ import annotations
+
 import csv
+from collections.abc import Iterable
+from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
 
 # Colours: reference palette of the dataviz method (validated: categorical slots 1-3 all-pairs, light; ordinal blue
 # ramp 250-650). Light mode only (print). Slots 2-3 sit below 3:1 on white -> every figure is direct-labelled
@@ -12,7 +22,8 @@ REF = "#9c9c9c"                                        # reference lines (baseli
 # --------------------------------------------------------------------------- #
 # Tables
 # --------------------------------------------------------------------------- #
-def tex_escape(s):
+def tex_escape(s: object) -> str:
+    """LaTeX-safe text of a table cell or caption."""
     s = str(s)
     for a, b in (("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"), ("_", r"\_"), ("#", r"\#"),
                  ("±", r"$\pm$"), ("Δ", r"$\Delta$"), ("≥", r"$\geq$"), ("≤", r"$\leq$"), ("→", r"$\rightarrow$")):
@@ -20,7 +31,7 @@ def tex_escape(s):
     return s
 
 
-def write_table(out, name, cols, rows, caption, md_parts):
+def write_table(out: Path, name: str, cols: list[str], rows: list[list], caption: str, md_parts: list[str]) -> None:
     """rows: list of lists (already formatted strings) -> tables/<name>.{csv,md,tex}; markdown also into report.md."""
     d = out / "tables"
     d.mkdir(parents=True, exist_ok=True)
@@ -42,7 +53,8 @@ def write_table(out, name, cols, rows, caption, md_parts):
 # --------------------------------------------------------------------------- #
 # Figures (dataviz method: thin marks, hairline grid, direct labels, legend for >= 2 series)
 # --------------------------------------------------------------------------- #
-def setup_mpl():
+def setup_mpl() -> ModuleType | None:
+    """Configured matplotlib.pyplot (Agg backend), or None if matplotlib is not installed (figures are then skipped)."""
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -61,7 +73,9 @@ def setup_mpl():
     return plt
 
 
-def save_fig(plt, fig, out, name, cols, rows, figures):
+def save_fig(plt: ModuleType, fig: Figure, out: Path, name: str, cols: list[str], rows: list[list],
+             figures: list[str]) -> None:
+    """Place the queued line labels, write figures/<name>.{pdf,png} + the CSV twin, and record the figure's name."""
     for ax in fig.axes:                                   # limits are final now: place the queued end labels
         label_ends(ax)
     d = out / "figures"
@@ -76,7 +90,8 @@ def save_fig(plt, fig, out, name, cols, rows, figures):
     figures.append(name)
 
 
-def line(ax, xs, ys, color, label=None, marker="o", end_label=None, lw=1.6, z=3):
+def line(ax: Axes, xs: Iterable[float], ys: Iterable[float | None], color: str, label: str | None = None,
+         marker: str | None = "o", end_label: str | None = None, lw: float = 1.6, z: float = 3) -> None:
     """Thin line + ringed markers; the end label is queued on the axis and placed by label_ends()."""
     pts = sorted((x, y) for x, y in zip(xs, ys) if y is not None)
     if not pts:
@@ -90,7 +105,7 @@ def line(ax, xs, ys, color, label=None, marker="o", end_label=None, lw=1.6, z=3)
         ax._end_labels.append((x[-1], y[-1], end_label))
 
 
-def label_ends(ax, min_gap=0.07):
+def label_ends(ax: Axes, min_gap: float = 0.07) -> None:
     """Direct labels at line ends. Labels closer than min_gap (share of the y range) form a cluster that is spaced
     evenly and centred on its lines' end values, so each label stays next to its own line. Room for the labels is
     reserved inside the axes (right margin), so they never run into a neighbouring panel."""
@@ -128,7 +143,8 @@ def label_ends(ax, min_gap=0.07):
     ax._end_labels = []
 
 
-def ref_line(ax, y, text):
+def ref_line(ax: Axes, y: float | None, text: str) -> None:
+    """Labelled horizontal reference line (nothing if y is None)."""
     if y is None:
         return
     ax.axhline(y, color=REF, lw=1.0, zorder=1)

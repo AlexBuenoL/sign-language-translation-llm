@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lsc-slt"
+version = "0.1.0"
+description = "Sign2Text for Catalan Sign Language (LSC): 3D pose sequences to Catalan text, with stitched synthetic training data"
+readme = "README.md"
+requires-python = ">=3.11"
+# The stages need conflicting environments (envs/), so only numpy is common; the rest are extras.
+# On the cluster install with `pip install -e . --no-deps`: pip must not replace the CUDA 12.8 build of torch.
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+t2g = ["torch", "transformers>=4.46", "accelerate", "sentencepiece", "datasets", "evaluate", "sacrebleu", "scikit-learn"]
+poses = ["mediapipe==0.10.14", "numpy<2", "opencv-python", "scikit-learn"]
+stitching = ["scipy", "matplotlib", "pillow", "scikit-learn", "sacrebleu", "torch", "transformers>=4.46", "sentencepiece"]
+translate = ["vllm", "transformers>=4.46", "datasets", "nltk"]
+s2t = ["torch", "transformers>=4.46", "accelerate", "peft", "sacrebleu"]
+report = ["sacrebleu", "matplotlib"]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+lsc-glosses-extract = "lsc_slt.glosses.extract_raw:main"
+lsc-glosses-normalize = "lsc_slt.glosses.normalize:main"
+lsc-t2g-dataset = "lsc_slt.t2g.prepare_dataset:main"
+lsc-t2g-train-m2m = "lsc_slt.t2g.train_m2m:main"
+lsc-t2g-train-byt5 = "lsc_slt.t2g.train_byt5:main"
+lsc-t2g-check = "lsc_slt.t2g.check_predictions:main"
+lsc-poses-clips = "lsc_slt.poses.extract_clips:main"
+lsc-poses-extract = "lsc_slt.poses.extract_poses:main"
+lsc-poses-visualize = "lsc_slt.poses.visualize:main"
+lsc-stitch-eval = "lsc_slt.stitching.evaluate:main"
+lsc-stitch-train = "lsc_slt.stitching.generate_train:main"
+lsc-synth-sentences = "lsc_slt.synthetic.prepare_sentences:main"
+lsc-synth-translate = "lsc_slt.synthetic.translate:main"
+lsc-synth-generate = "lsc_slt.synthetic.generate:main"
+lsc-s2t-train = "lsc_slt.s2t.train:main"
+lsc-s2t-eval = "lsc_slt.s2t.evaluate:cli"
+lsc-s2t-sweep = "lsc_slt.s2t.sweep:main"
+lsc-s2t-summarize = "lsc_slt.s2t.summarize:main"
+lsc-report = "lsc_slt.reporting.thesis_report:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["data", "models", "logs", "reports"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+# Lint only, no reformatting: these occur in code whose output has been verified and are matters of style.
+ignore = ["E501", "E701", "E702", "E731", "E741"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true

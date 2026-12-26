@@ -54,7 +54,7 @@ from lsc_slt.utils.paths import BASE_DIR
 from lsc_slt.utils.splits import load_t2g, split_indices
 
 
-def check_val_rows(rows, metas):
+def check_val_rows(rows: list[dict], metas: list[dict]) -> None:
     """Split invariant: every val GT row is a validation sentence of the deterministic 80/10/10 split
     (train_test_split(random_state=42), as in t2g/train_m2m.py) with identical file / text / glosses."""
     _, val_idx, _ = split_indices(len(metas))
@@ -69,7 +69,8 @@ def check_val_rows(rows, metas):
     print(f"Split check OK: {len(rows)} val GT rows belong to the {len(val_idx)} validation sentences.")
 
 
-def load_pose(path, num_frames, synthetic):
+def load_pose(path: Path, num_frames: int, synthetic: bool) -> np.ndarray:
+    """Ground-truth pose array; with synthetic=True a missing file is replaced by a synthetic skeleton."""
     if path.exists():
         arr = np.load(path)
     elif synthetic:
@@ -80,7 +81,8 @@ def load_pose(path, num_frames, synthetic):
     return arr
 
 
-def evaluate(args):
+def evaluate(args: argparse.Namespace) -> None:
+    """Validation ablation (gloss sources x stitching modes) -> JSON report, GIFs and a summary table."""
     cfg = StitchConfig(alpha_crop=args.alpha_crop, bridge=args.bridge, min_bridge=args.min_bridge,
                        max_bridge=args.max_bridge, cutoff_hz=args.cutoff_hz)
     assert 1 <= cfg.min_bridge <= cfg.max_bridge, "need 1 <= --min_bridge <= --max_bridge"
@@ -252,7 +254,7 @@ def evaluate(args):
     print(f"\nReport written to {out} ({time.time() - t_start:.0f}s)")
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base_dir", default=BASE_DIR)
     ap.add_argument("--t2g_ckpt", default=None,
