@@ -1,0 +1,28 @@
+# Pipeline inputs and outputs. They live on the cluster and are copied by hand.
+# Anchored to the repo root so they can never hide a package folder.
+/data/
+/models/
+/logs/
+/reports/
+
+# Written to the repo root by the raw gloss extraction
+/raw_glosses.json
+
+# Python caches and builds
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Environments, editors, OS files
+.venv/
+venv/
+.env
+.vscode/
+.idea/
+.claude/settings.local.json
+.DS_Store
